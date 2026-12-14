@@ -1,26 +1,74 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #F6F6F4;
+  --surface: #FFFFFF;
+  --ink: #141414;
+  --muted: #6B6B68;
+  --accent: #9A5B23;
+  --night: #17100A;
+  --on-night: #FFF8EE;
+
+  --radius-pill: 999px;
+  --radius-card: 18px;
+
+  --container-max: 1280px;
+  --space-edge: clamp(20px, 5vw, 64px);
+  --space-section: clamp(56px, 7vw, 96px);
+  --space-section-tight: clamp(44px, 5.5vw, 76px);
+
+  --text-hero: clamp(44px, 7vw, 96px);
+  --text-section: clamp(30px, 4vw, 52px);
+  --text-body: 16px;
+  --text-small: 13px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Warna */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-night: var(--night);
+  --color-on-night: var(--on-night);
+
+  /* Tipografi */
+  --font-display: var(--font-dm-serif-display), Georgia, serif;
+  --font-sans: var(--font-manrope), system-ui, -apple-system, sans-serif;
+
+  /* Ukuran huruf */
+  --text-hero: var(--text-hero);
+  --text-section: var(--text-section);
+  --text-body: var(--text-body);
+  --text-small: var(--text-small);
+
+  /* Bentuk */
+  --radius-pill: var(--radius-pill);
+  --radius-card: var(--radius-card);
+
+  /* Jarak & lebar konten */
+  --spacing-edge: var(--space-edge);
+  --spacing-section: var(--space-section);
+  --spacing-section-tight: var(--space-section-tight);
+  --container-content: var(--container-max);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-manrope), system-ui, -apple-system, sans-serif;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  overflow-x: clip;
 }

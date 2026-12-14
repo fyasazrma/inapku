@@ -1,3 +1,63 @@
+# AGENTS.md: Aturan untuk AI coding
+
+## Proyek
+Landing page InapKu (sistem reservasi penginapan, tugas kuliah). Baca DESIGN.md sebelum menulis kode. Jika permintaan bertentangan dengan DESIGN.md, tanyakan dulu.
+
+## Ruang lingkup sekarang
+Hanya landing page. Jangan membuat login, database, reservasi online, atau payment gateway. "Login petugas" cukup tautan kosong.
+
+## Teknologi
+- Next.js (App Router, JavaScript), versi stabil terbaru dari `npx create-next-app@latest`.
+- Tailwind CSS untuk styling.
+- GSAP, ScrollTrigger, dan @gsap/react (hook useGSAP).
+- HTML5 Video untuk hero.
+- Font lewat next/font: DM Serif Display dan Manrope.
+Jangan tambah library lain tanpa izin.
+
+## Struktur
+```
+app/layout.js, app/page.js, app/globals.css
+components/   Navbar, HeroScrollVideo, Kamar, Sorotan, Banner, Fasilitas, Gedung, Footer
+public/video/hero.mp4, public/video/hero-poster.jpg
+public/img/
+```
+
+## Hero scroll-video
+1. Siapkan video agar mulus saat maju dan mundur (setiap frame menjadi keyframe, tanpa suara):
+   `ffmpeg -i sumber.mp4 -an -vf "scale='min(1600,iw)':-2" -c:v libx264 -g 1 -crf 23 -pix_fmt yuv420p -movflags +faststart public/video/hero.mp4`
+2. Komponen "use client". Elemen video memakai muted, playsInline, preload="auto", poster, object-fit: cover. Tanpa autoplay dan tanpa controls.
+3. Setelah metadata termuat, buat tween currentTime dari 0 ke duration dengan ScrollTrigger: pin: true, scrub: true, end: "+=300%", ease: "none".
+4. Teks hero ada di timeline yang sama, sesuai tabel di DESIGN.md.
+5. Uji di HP, terutama iPhone. Jika tersendat atau layar kosong, laporkan dulu. Cadangannya adalah rangkaian gambar di canvas.
+
+## Aturan kode
+- Warna, radius, dan jarak dari DESIGN.md didaftarkan sebagai token tema Tailwind di globals.css.
+- Teks antarmuka berbahasa Indonesia. Data yang belum diketahui ditulis [ISI ...], jangan dikarang.
+- Gambar memakai alt, memakai komponen next/image.
+- Responsif mulai lebar 360px, tanpa scroll ke samping.
+- Jalankan dengan `npm run dev`.
+
+## Sistem animasi & pengembangan lanjutan
+- Setiap komponen baru wajib mengikuti sistem animasi global di DESIGN.md (menggunakan token `lib/motion.js` dan primitif reusable di `components/MotionPrimitives.js`).
+- Jangan membuat variasi animasi sendiri tanpa alasan desain yang jelas.
+- Gunakan animasi secara selektif agar halaman tetap tenang, tidak ramai, dan tidak mengorbankan keterbacaan.
+- Utamakan performa, aksesibilitas (`prefers-reduced-motion`), bebas layout shift, dan kelancaran scroll di desktop maupun mobile.
+- Jangan menambahkan dependency baru tanpa persetujuan.
+- Jangan mengubah komponen yang sudah disetujui tanpa alasan yang jelas dan persetujuan terlebih dahulu.
+
+## Urutan kerja (satu tahap, lalu berhenti untuk dicek)
+1. Setup Next.js dan Tailwind, token tema, navbar.
+2. Hero scroll-video.
+3. Pilihan kamar dan sorotan.
+4. Banner, fasilitas, gedung.
+5. Penutup, footer, tampilan HP, reduced motion.
+
+## Selesai jika
+- [ ] Hero maju dan mundur mengikuti scroll tanpa berkedip
+- [ ] Urutan bagian sama persis dengan DESIGN.md
+- [ ] Rapi di 360px, 768px, dan 1440px
+- [ ] Tidak ada error di console
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
