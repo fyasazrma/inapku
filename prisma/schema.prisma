@@ -1,0 +1,491 @@
+// =============================================================================
+// InapKu — Prisma Database Schema (Phase 2A)
+// =============================================================================
+// Acuan:
+//   - docs/BUSINESS_RULES_DECISION_REGISTER.md (v1.7)
+//   - docs/INAPKU_SYSTEM_SPECIFICATION.md (v1.6)
+//   - Finalisasi Audit Database Pra-Phase 2A
+//
+// Catatan Constraint PostgreSQL untuk Custom SQL Migration (Phase 2B):
+//   Constraint berikut TIDAK dapat dinyatakan secara deklaratif di Prisma Schema
+//   dan WAJIB ditambahkan ke file migration SQL (`prisma migrate dev --create-only`):
+//
+//   1. CHECK constraints:
+//      - reservations: check_out_date > check_in_date
+//      - reservations: guest_count > 0
+//      - reservations: price_per_night_snapshot >= 0
+//                      AND total_price >= 0
+//                      AND dp_amount_snapshot >= 0
+//                      AND remaining_amount_snapshot >= 0
+//                      AND dp_amount_snapshot + remaining_amount_snapshot = total_price
+//      - reservations (kanal & deadline DP):
+//          (booking_source = 'ONLINE'   AND user_id IS NOT NULL AND dp_due_at IS NOT NULL)
+//       OR (booking_source = 'WHATSAPP' AND dp_due_at IS NOT NULL)
+//       OR (booking_source = 'WALK_IN'  AND dp_due_at IS NULL)
+//      - reservations (penetapan unit):
+//          (status != 'PENDING' OR room_unit_id IS NULL)
+//          AND (status NOT IN ('CONFIRMED', 'CHECKED_IN', 'CHECKED_OUT') OR room_unit_id IS NOT NULL)
+//      - payments: amount > 0
+//      - payments (metode pembayaran wajib kecuali pengajuan REFUND belum disetujui):
+//          (transaction_type IN ('DP', 'FINAL_SETTLEMENT') AND payment_method IS NOT NULL)
+//       OR (transaction_type = 'REFUND' AND verification_status = 'VERIFIED' AND payment_method IS NOT NULL)
+//       OR (transaction_type = 'REFUND' AND verification_status <> 'VERIFIED')
+//      - payments (integritas aktor & alasan):
+//          (transaction_type <> 'REFUND' OR (requested_by IS NOT NULL AND refund_reason IS NOT NULL))
+//       AND (transaction_type <> 'REFUND' OR verification_status NOT IN ('VERIFIED', 'REJECTED') OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+//       AND (transaction_type <> 'DP' OR verification_status <> 'VERIFIED' OR (verified_by IS NOT NULL AND verified_at IS NOT NULL))
+//       AND (verification_status <> 'VOID' OR (void_reason IS NOT NULL AND voided_by IS NOT NULL AND voided_at IS NOT NULL))
+//      *(Catatan: `needs_payment_reconciliation` dan status `VOID` masih berstatus bisnis PROPOSED.)*
+//
+//   2. Partial unique indexes pada `payments` (anti-duplikasi transaksi):
+//      - CREATE UNIQUE INDEX uq_payments_dp_verified
+//        ON payments (reservation_id)
+//        WHERE transaction_type = 'DP' AND verification_status = 'VERIFIED';
+//      - CREATE UNIQUE INDEX uq_payments_dp_pending
+//        ON payments (reservation_id)
+//        WHERE transaction_type = 'DP' AND verification_status = 'PENDING_VERIFICATION';
+//      - CREATE UNIQUE INDEX uq_payments_final_verified
+//        ON payments (reservation_id)
+//        WHERE transaction_type = 'FINAL_SETTLEMENT' AND verification_status = 'VERIFIED';
+//      - CREATE UNIQUE INDEX uq_payments_refund_pending
+//        ON payments (reservation_id)
+//        WHERE transaction_type = 'REFUND' AND verification_status = 'PENDING_APPROVAL';
+//
+//   3. Exclusion constraint anti-double booking pada `reservations`
+//      (interval half-open [check_in_date, check_out_date); butuh btree_gist):
+//      - CREATE EXTENSION IF NOT EXISTS btree_gist;
+//      - ALTER TABLE reservations
+//        ADD CONSTRAINT excl_reservations_room_unit_overlap
+//        EXCLUDE USING gist (
+//          room_unit_id WITH =,
+//          daterange(check_in_date, check_out_date, '[)') WITH &&
+//        )
+//        WHERE (room_unit_id IS NOT NULL AND status IN ('CONFIRMED', 'CHECKED_IN'));
+//
+//   4. Trigger immutability `reservations.booking_source`:
+//      - BEFORE UPDATE trigger menolak perubahan NEW.booking_source <> OLD.booking_source.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================================
+// ENUMS (11)
+// =============================================================================
+
+enum Role {
+  CUSTOMER
+  RECEPTIONIST
+  ADMIN
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  CLEANING
+  MAINTENANCE
+  INACTIVE
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  WHATSAPP
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  CHECKED_IN
+  CHECKED_OUT
+  NO_SHOW
+}
+
+enum PaymentAggregateStatus {
+  UNPAID
+  AWAITING_VERIFICATION
+  DP_PAID
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentTransactionType {
+  DP
+  FINAL_SETTLEMENT
+  REFUND
+}
+
+enum PaymentVerificationStatus {
+  PENDING_VERIFICATION
+  PENDING_APPROVAL
+  VERIFIED
+  REJECTED
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  QRIS
+}
+
+enum CancellationSource {
+  CUSTOMER
+  RECEPTIONIST_ADMIN
+}
+
+enum AuditActorType {
+  USER
+  SYSTEM
+}
+
+enum AuditEntityType {
+  RESERVATION
+  PAYMENT
+  ROOM
+  ROOM_TYPE
+  USER
+  PROPERTY_SETTING
+}
+
+// =============================================================================
+// MODELS (13)
+// =============================================================================
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  phone     String?
+  address   String?  @db.Text
+  role      Role     @default(CUSTOMER)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  sessions                     Session[]
+  passwordResetTokens          PasswordResetToken[]
+  reservations                 Reservation[]              @relation("ReservationCustomer")
+  createdReservations          Reservation[]              @relation("ReservationCreator")
+  confirmedReservations        Reservation[]              @relation("ReservationConfirmer")
+  rejectedReservations         Reservation[]              @relation("ReservationRejecter")
+  deadlineExtendedReservations Reservation[]              @relation("ReservationDeadlineExtender")
+  checkedInReservations        Reservation[]              @relation("ReservationCheckInStaff")
+  checkedOutReservations       Reservation[]              @relation("ReservationCheckOutStaff")
+  cancelledReservations        Reservation[]              @relation("ReservationCanceller")
+  requestedRefundPayments      Payment[]                  @relation("PaymentRefundRequester")
+  verifiedPayments             Payment[]                  @relation("PaymentVerifier")
+  approvedRefundPayments       Payment[]                  @relation("PaymentRefundApprover")
+  recordedPayments             Payment[]                  @relation("PaymentRecorder")
+  voidedPayments               Payment[]                  @relation("PaymentVoider")
+  statusHistories              ReservationStatusHistory[] @relation("StatusHistoryActor")
+  notifications                Notification[]
+  updatedPropertySettings      PropertySetting[]          @relation("PropertySettingUpdater")
+  auditLogs                    AuditLog[]                 @relation("AuditLogActor")
+
+  @@map("users")
+}
+
+model Session {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  ipAddress String?   @map("ip_address")
+  userAgent String?   @map("user_agent")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  tokenHash   String    @unique @map("token_hash")
+  expiresAt   DateTime  @map("expires_at")
+  usedAt      DateTime? @map("used_at")
+  revokedAt   DateTime? @map("revoked_at")
+  requestedIp String?   @map("requested_ip")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model RoomType {
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  description   String?  @db.Text
+  pricePerNight Decimal  @map("price_per_night") @db.Decimal(12, 0)
+  capacity      Int
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  images       RoomImage[]
+  rooms        Room[]
+  facilities   RoomTypeFacility[]
+  reservations Reservation[]
+
+  @@map("room_types")
+}
+
+model RoomImage {
+  id         Int      @id @default(autoincrement())
+  roomTypeId Int      @map("room_type_id")
+  imageUrl   String   @map("image_url")
+  altText    String   @map("alt_text")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  roomType RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+
+  @@index([roomTypeId, sortOrder])
+  @@map("room_images")
+}
+
+model Room {
+  id               Int        @id @default(autoincrement())
+  roomTypeId       Int        @map("room_type_id")
+  roomNumber       String     @unique @map("room_number")
+  status           RoomStatus @default(AVAILABLE)
+  maintenanceNotes String?    @map("maintenance_notes") @db.Text
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  roomType     RoomType      @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  reservations Reservation[]
+  auditLogs    AuditLog[]
+
+  @@index([roomTypeId, status])
+  @@map("rooms")
+}
+
+model Facility {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  roomTypes RoomTypeFacility[]
+
+  @@map("facilities")
+}
+
+model RoomTypeFacility {
+  id         Int @id @default(autoincrement())
+  roomTypeId Int @map("room_type_id")
+  facilityId Int @map("facility_id")
+
+  roomType RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  facility Facility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+
+  @@unique([roomTypeId, facilityId])
+  @@index([facilityId])
+  @@map("room_type_facilities")
+}
+
+model Reservation {
+  id                         Int                    @id @default(autoincrement())
+  reservationCode            String                 @unique @map("reservation_code")
+  userId                     Int?                   @map("user_id")
+  createdBy                  Int                    @map("created_by")
+  bookingSource              BookingSource          @map("booking_source")
+  roomTypeId                 Int                    @map("room_type_id")
+  roomUnitId                 Int?                   @map("room_unit_id")
+  confirmedBy                Int?                   @map("confirmed_by")
+  confirmedAt                DateTime?              @map("confirmed_at")
+  rejectedBy                 Int?                   @map("rejected_by")
+  rejectedAt                 DateTime?              @map("rejected_at")
+  rejectionReason            String?                @map("rejection_reason") @db.Text
+  guestName                  String                 @map("guest_name")
+  guestPhone                 String                 @map("guest_phone")
+  guestEmail                 String?                @map("guest_email")
+  checkInDate                DateTime               @map("check_in_date") @db.Date
+  checkOutDate               DateTime               @map("check_out_date") @db.Date
+  guestCount                 Int                    @map("guest_count")
+  pricePerNightSnapshot      Decimal                @map("price_per_night_snapshot") @db.Decimal(12, 0)
+  totalPrice                 Decimal                @map("total_price") @db.Decimal(12, 0)
+  dpAmountSnapshot           Decimal                @map("dp_amount_snapshot") @db.Decimal(12, 0)
+  remainingAmountSnapshot    Decimal                @map("remaining_amount_snapshot") @db.Decimal(12, 0)
+  status                     ReservationStatus      @default(PENDING)
+  paymentStatus              PaymentAggregateStatus @default(UNPAID) @map("payment_status")
+  dpDueAt                    DateTime?              @map("dp_due_at")
+  verificationHoldStartedAt  DateTime?              @map("verification_hold_started_at")
+  arrivalDeadlineAt          DateTime?              @map("arrival_deadline_at")
+  deadlineExtendedBy         Int?                   @map("deadline_extended_by")
+  deadlineExtendedAt         DateTime?              @map("deadline_extended_at")
+  deadlineExtensionReason    String?                @map("deadline_extension_reason") @db.Text
+  checkedInAt                DateTime?              @map("checked_in_at")
+  checkedInBy                Int?                   @map("checked_in_by")
+  checkedOutAt               DateTime?              @map("checked_out_at")
+  checkedOutBy               Int?                   @map("checked_out_by")
+  cancellationSource         CancellationSource?    @map("cancellation_source")
+  cancelledAt                DateTime?              @map("cancelled_at")
+  cancelledBy                Int?                   @map("cancelled_by")
+  cancellationReason         String?                @map("cancellation_reason") @db.Text
+  needsPaymentReconciliation Boolean                @default(false) @map("needs_payment_reconciliation")
+  notes                      String?                @db.Text
+  createdAt                  DateTime               @default(now()) @map("created_at")
+  updatedAt                  DateTime               @updatedAt @map("updated_at")
+
+  user             User?                      @relation("ReservationCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  creator          User                       @relation("ReservationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  roomType         RoomType                   @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  roomUnit         Room?                      @relation(fields: [roomUnitId], references: [id], onDelete: Restrict)
+  confirmer        User?                      @relation("ReservationConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  rejecter         User?                      @relation("ReservationRejecter", fields: [rejectedBy], references: [id], onDelete: Restrict)
+  deadlineExtender User?                      @relation("ReservationDeadlineExtender", fields: [deadlineExtendedBy], references: [id], onDelete: Restrict)
+  checkInStaff     User?                      @relation("ReservationCheckInStaff", fields: [checkedInBy], references: [id], onDelete: Restrict)
+  checkOutStaff    User?                      @relation("ReservationCheckOutStaff", fields: [checkedOutBy], references: [id], onDelete: Restrict)
+  canceller        User?                      @relation("ReservationCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  payments         Payment[]
+  statusHistories  ReservationStatusHistory[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+
+  @@index([roomTypeId, checkInDate, checkOutDate, status])
+  @@index([roomUnitId, checkInDate, checkOutDate, status])
+  @@index([status, paymentStatus, dpDueAt])
+  @@index([status, arrivalDeadlineAt])
+  @@index([bookingSource, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdBy])
+  @@map("reservations")
+}
+
+model Payment {
+  id                 Int                       @id @default(autoincrement())
+  reservationId      Int                       @map("reservation_id")
+  transactionType    PaymentTransactionType    @map("transaction_type")
+  verificationStatus PaymentVerificationStatus @map("verification_status")
+  amount             Decimal                   @db.Decimal(12, 0)
+  paymentMethod      PaymentMethod?            @map("payment_method")
+  referenceNumber    String?                   @map("reference_number")
+  proofImageUrl      String?                   @map("proof_image_url")
+  submittedAt        DateTime?                 @map("submitted_at")
+  requestedBy        Int?                      @map("requested_by")
+  verifiedBy         Int?                      @map("verified_by")
+  verifiedAt         DateTime?                 @map("verified_at")
+  approvedBy         Int?                      @map("approved_by")
+  approvedAt         DateTime?                 @map("approved_at")
+  recordedBy         Int?                      @map("recorded_by")
+  paidAt             DateTime?                 @map("paid_at")
+  voidedBy           Int?                      @map("voided_by")
+  voidedAt           DateTime?                 @map("voided_at")
+  rejectionReason    String?                   @map("rejection_reason") @db.Text
+  refundReason       String?                   @map("refund_reason") @db.Text
+  voidReason         String?                   @map("void_reason") @db.Text
+  idempotencyKey     String                    @unique @map("idempotency_key")
+  notes              String?                   @db.Text
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  reservation     Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  refundRequester User?       @relation("PaymentRefundRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  verifier        User?       @relation("PaymentVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
+  refundApprover  User?       @relation("PaymentRefundApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  recorder        User?       @relation("PaymentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  voider          User?       @relation("PaymentVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+  auditLogs       AuditLog[]
+
+  @@index([reservationId, transactionType, verificationStatus])
+  @@index([verificationStatus, createdAt])
+  @@map("payments")
+}
+
+model ReservationStatusHistory {
+  id            Int                @id @default(autoincrement())
+  reservationId Int                @map("reservation_id")
+  actorType     AuditActorType     @map("actor_type")
+  changedBy     Int?               @map("changed_by")
+  oldStatus     ReservationStatus? @map("old_status")
+  newStatus     ReservationStatus  @map("new_status")
+  notes         String?            @db.Text
+  createdAt     DateTime           @default(now()) @map("created_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  actor       User?       @relation("StatusHistoryActor", fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([reservationId, createdAt])
+  @@map("reservation_status_histories")
+}
+
+model Notification {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @map("user_id")
+  reservationId Int?      @map("reservation_id")
+  type          String
+  title         String
+  message       String    @db.Text
+  isRead        Boolean   @default(false) @map("is_read")
+  readAt        DateTime? @map("read_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+  @@index([reservationId])
+  @@map("notifications")
+}
+
+model PropertySetting {
+  key       String   @id
+  value     String   @db.Text
+  updatedBy Int?     @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  updater User? @relation("PropertySettingUpdater", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@map("property_settings")
+}
+
+model AuditLog {
+  id            Int             @id @default(autoincrement())
+  actorType     AuditActorType  @map("actor_type")
+  actorUserId   Int?            @map("actor_user_id")
+  entityType    AuditEntityType @map("entity_type")
+  entityId      String          @map("entity_id")
+  reservationId Int?            @map("reservation_id")
+  paymentId     Int?            @map("payment_id")
+  roomUnitId    Int?            @map("room_unit_id")
+  action        String
+  oldValues     Json?           @map("old_values")
+  newValues     Json?           @map("new_values")
+  reason        String?         @db.Text
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  actor       User?        @relation("AuditLogActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  payment     Payment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  roomUnit    Room?        @relation(fields: [roomUnitId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([reservationId])
+  @@index([paymentId])
+  @@index([roomUnitId])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}

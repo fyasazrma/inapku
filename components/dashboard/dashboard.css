@@ -1,0 +1,183 @@
+/* ============================================================================
+ * InapKu Dashboard Design System (Scoped — ZERO impact on Landing Page)
+ * Font: Manrope (DM Serif Display dilarang pada dashboard)
+ * Tokens: Light & Dark Mode (D3), Semantic Colors (D2: #2F6B4F & #A3362A)
+ * ============================================================================ */
+
+.inapku-dashboard {
+  --dash-bg: #F6F6F4;
+  --dash-surface: #FFFFFF;
+  --dash-surface-2: #F0EFEA;
+  --dash-surface-hover: #ECEAE3;
+  --dash-ink: #141414;
+  --dash-muted: #6B6B68;
+  --dash-accent: #9A5B23;
+  --dash-accent-hover: #824A1B;
+  --dash-accent-soft: rgba(154, 91, 35, 0.12);
+  --dash-accent-mid: rgba(154, 91, 35, 0.28);
+  --dash-accent-contrast: #FFF8EE;
+  --dash-night: #17100A;
+  --dash-on-night: #FFF8EE;
+  --dash-border: rgba(20, 20, 20, 0.08);
+  --dash-border-strong: rgba(20, 20, 20, 0.16);
+  --dash-success: #2F6B4F;
+  --dash-success-soft: rgba(47, 107, 79, 0.12);
+  --dash-danger: #A3362A;
+  --dash-danger-soft: rgba(163, 54, 42, 0.12);
+  --dash-shadow: 0 1px 2px rgba(20, 20, 20, 0.04), 0 8px 24px rgba(20, 20, 20, 0.025);
+  --dash-hatch: rgba(20, 20, 20, 0.08);
+
+  min-height: 100vh;
+  background-color: var(--dash-bg);
+  color: var(--dash-ink);
+  font-family: var(--font-manrope), system-ui, -apple-system, sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.inapku-dashboard[data-theme="dark"] {
+  --dash-bg: #120D08;
+  --dash-surface: #1C150E;
+  --dash-surface-2: #261D14;
+  --dash-surface-hover: #30251A;
+  --dash-ink: #FFF8EE;
+  --dash-muted: #BEB5A8;
+  --dash-accent: #C78343;
+  --dash-accent-hover: #D69557;
+  --dash-accent-soft: rgba(199, 131, 67, 0.18);
+  --dash-accent-mid: rgba(199, 131, 67, 0.34);
+  --dash-accent-contrast: #17100A;
+  --dash-border: rgba(255, 248, 238, 0.1);
+  --dash-border-strong: rgba(255, 248, 238, 0.2);
+  --dash-success: #5EA982;
+  --dash-success-soft: rgba(94, 169, 130, 0.16);
+  --dash-danger: #E07063;
+  --dash-danger-soft: rgba(224, 112, 99, 0.16);
+  --dash-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 28px rgba(0, 0, 0, 0.26);
+  --dash-hatch: rgba(255, 248, 238, 0.1);
+}
+
+.dash-card {
+  background-color: var(--dash-surface);
+  border: 1px solid var(--dash-border);
+  border-radius: 18px;
+  box-shadow: var(--dash-shadow);
+}
+
+.dash-card-subtle {
+  background-color: var(--dash-surface-2);
+  border: 1px solid var(--dash-border);
+  border-radius: 14px;
+}
+
+.dash-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-input {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--dash-border-strong);
+  background-color: var(--dash-surface);
+  color: var(--dash-ink);
+  padding: 0.55rem 0.85rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dash-input:focus {
+  outline: none;
+  border-color: var(--dash-accent);
+  box-shadow: 0 0 0 3px var(--dash-accent-soft);
+}
+
+.dash-input::placeholder {
+  color: var(--dash-muted);
+}
+
+.dash-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  border-radius: 999px;
+  background-color: var(--dash-accent);
+  color: var(--dash-accent-contrast);
+  padding: 0.5rem 1.2rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, opacity 150ms ease;
+  cursor: pointer;
+}
+
+.dash-btn-primary:hover:not(:disabled) {
+  background-color: var(--dash-accent-hover);
+}
+
+.dash-btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dash-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  border-radius: 999px;
+  border: 1px solid var(--dash-border-strong);
+  background-color: var(--dash-surface);
+  color: var(--dash-ink);
+  padding: 0.5rem 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+  cursor: pointer;
+}
+
+.dash-btn-secondary:hover:not(:disabled) {
+  background-color: var(--dash-surface-2);
+}
+
+.dash-btn-secondary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dash-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  border-radius: 999px;
+  background-color: var(--dash-danger);
+  color: #FFFFFF;
+  padding: 0.5rem 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: opacity 150ms ease;
+  cursor: pointer;
+}
+
+.dash-btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.dash-btn-danger:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dash-hatch-bg {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--dash-hatch) 4px,
+    var(--dash-hatch) 5.5px
+  );
+}

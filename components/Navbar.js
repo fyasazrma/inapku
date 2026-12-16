@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const NAV_LINKS = [
@@ -85,8 +86,18 @@ export default function Navbar() {
           ))}
         </nav>
 
-        {/* CTA WhatsApp desktop */}
-        <div className="hidden md:flex">
+        {/* Aksi desktop: Login & CTA WhatsApp */}
+        <div className="hidden items-center gap-3 md:flex">
+          <Link
+            href="/login"
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-pill border px-5 text-[15px] font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${
+              isLightSurface
+                ? "border-ink/20 text-ink hover:border-accent hover:text-accent"
+                : "border-on-night/35 text-on-night hover:border-on-night hover:bg-on-night/10"
+            }`}
+          >
+            Login
+          </Link>
           <a
             href={WHATSAPP_HREF}
             className={`inline-flex min-h-[44px] items-center justify-center rounded-pill px-5 text-[15px] font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent ${
@@ -158,7 +169,14 @@ export default function Navbar() {
               </li>
             ))}
           </ul>
-          <div className="mt-4">
+          <div className="mt-4 flex flex-col gap-2.5">
+            <Link
+              href="/login"
+              onClick={() => setMenuOpen(false)}
+              className="flex min-h-[44px] w-full items-center justify-center rounded-pill border border-ink/20 px-5 text-[15px] font-medium text-ink transition-colors duration-200 hover:border-accent hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              Login
+            </Link>
             <a
               href={WHATSAPP_HREF}
               onClick={() => setMenuOpen(false)}
