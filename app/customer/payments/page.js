@@ -86,10 +86,20 @@ async function CustomerPaymentsContent() {
                   </p>
                 ) : null}
               </div>
-              <div className="flex items-center justify-between gap-4 sm:justify-end">
+              <div className="flex items-center justify-between gap-3 sm:justify-end">
                 <span className="dash-tabular text-base font-bold">
                   {formatRupiah(p.amount)}
                 </span>
+                {p.proofViewUrl ? (
+                  <a
+                    href={p.proofViewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="dash-btn-secondary !min-h-[36px] !text-xs"
+                  >
+                    Lihat Bukti
+                  </a>
+                ) : null}
                 <Link
                   href={`/customer/reservations/${p.reservationId}`}
                   className="dash-btn-secondary !min-h-[36px] !text-xs"

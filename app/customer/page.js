@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation, serializeDecimal } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 import { PageHeader, StatCard, EmptyState } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { DashIcon } from "@/components/dashboard/Icons";
@@ -18,6 +19,7 @@ async function CustomerOverviewContent() {
   if (!allowed) return null;
 
   const userId = auth.user.id;
+  await expireOverduePendingReservations({ userId });
 
   const [reservationsRaw, unreadCount, notifications, roomTypesRaw] =
     await Promise.all([

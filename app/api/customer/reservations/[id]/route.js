@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { assertResourceOwner, requireApiAuth } from "@/lib/auth/rbac";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 
 export async function GET(_request, { params }) {
   const guard = await requireApiAuth(["CUSTOMER"]);
@@ -15,6 +16,8 @@ export async function GET(_request, { params }) {
       { status: 400 }
     );
   }
+
+  await expireOverduePendingReservations({ userId: guard.auth.user.id });
 
   const reservation = await prisma.reservation.findUnique({
     where: { id: reservationId },

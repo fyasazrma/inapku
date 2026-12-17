@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 import { PageHeader, EmptyState } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { formatDate, formatRupiah } from "@/components/dashboard/Formatters";
@@ -17,6 +18,8 @@ async function CustomerHistoryContent() {
     "/customer/history"
   );
   if (!allowed) return null;
+
+  await expireOverduePendingReservations({ userId: auth.user.id });
 
   const rowsRaw = await prisma.reservation.findMany({
     where: {

@@ -1,65 +1,71 @@
 import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
-import { serializeDecimal } from "@/lib/dashboard/queries";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { ExploreRoomsClient } from "@/components/dashboard/customer/ExploreRoomsClient";
+import {
+  getReservationPolicyConfig,
+  getTodayIsoInTimezone,
+  parseIsoDateStrict,
+} from "@/lib/reservations/pricing";
+import { searchAvailableRoomTypes } from "@/lib/reservations/availability";
 
 export const metadata = {
   title: "Cari Kamar — InapKu",
 };
 
+function addDaysIso(iso, days) {
+  const dt = parseIsoDateStrict(iso);
+  if (!dt) return iso;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
 async function ExploreContent({ searchParams }) {
-  const { allowed } = await requirePageAuth(["CUSTOMER"], "/customer/explore");
+  const { allowed, auth } = await requirePageAuth(["CUSTOMER"], "/customer/explore");
   if (!allowed) return null;
 
   const params = await searchParams;
   const initialRoomTypeId = params?.roomTypeId ? Number(params.roomTypeId) : null;
 
-  const roomTypesRaw = await prisma.roomType.findMany({
-    where: { isActive: true },
-    orderBy: { pricePerNight: "asc" },
-    include: {
-      images: { orderBy: { sortOrder: "asc" } },
-      facilities: {
-        where: { facility: { isActive: true } },
-        include: { facility: true },
-      },
-      rooms: {
-        where: { status: "AVAILABLE" },
-        select: { id: true },
-      },
-    },
-  });
+  const policy = await getReservationPolicyConfig();
+  const todayIso = getTodayIsoInTimezone(policy.timeZone);
+  const defaultCheckIn = addDaysIso(todayIso, 1);
+  const defaultCheckOut = addDaysIso(todayIso, 2);
 
-  const roomTypes = roomTypesRaw.map((rt) => ({
-    id: rt.id,
-    name: rt.name,
-    description: rt.description,
-    pricePerNight: serializeDecimal(rt.pricePerNight),
-    capacity: rt.capacity,
-    availableUnitsCount: rt.rooms.length,
-    images: rt.images.map((i) => ({
-      id: i.id,
-      imageUrl: i.imageUrl,
-      altText: i.altText,
-    })),
-    facilities: rt.facilities.map((f) => ({
-      id: f.facility.id,
-      name: f.facility.name,
-    })),
-  }));
+  const [availability, dbUser] = await Promise.all([
+    searchAvailableRoomTypes({
+      checkInDate: parseIsoDateStrict(defaultCheckIn),
+      checkOutDate: parseIsoDateStrict(defaultCheckOut),
+      nights: 1,
+      guestCount: 1,
+    }),
+    prisma.user.findUnique({
+      where: { id: auth.user.id },
+      select: { name: true, phone: true, email: true },
+    }),
+  ]);
 
   return (
     <div>
       <PageHeader
-        eyebrow="Eksplorasi Penginapan"
-        title="Pilihan Tipe Kamar & Estimasi Biaya"
-        subtitle="Bandingkan tipe kamar, fasilitas, dan hitung estimasi DP 30% serta sisa 70% sebelum memesan."
+        eyebrow="Pencarian & Reservasi"
+        title="Cari Kamar InapKu"
+        subtitle="Pilih tanggal menginap untuk melihat ketersediaan tipe kamar, rincian biaya, dan uang muka 30%."
       />
       <ExploreRoomsClient
-        roomTypes={roomTypes}
+        initialRoomTypes={availability.roomTypes}
         initialRoomTypeId={initialRoomTypeId}
+        todayIso={todayIso}
+        defaultCheckIn={defaultCheckIn}
+        defaultCheckOut={defaultCheckOut}
+        dpPercentage={availability.policy.dpPercentage}
+        dpDeadlineHours={availability.policy.dpDeadlineHours}
+        defaultGuest={{
+          name: dbUser?.name || auth.user.name || "",
+          phone: dbUser?.phone || "",
+          email: dbUser?.email || auth.user.email || "",
+        }}
       />
     </div>
   );
@@ -67,7 +73,7 @@ async function ExploreContent({ searchParams }) {
 
 export default function CustomerExplorePage({ searchParams }) {
   return (
-    <Suspense fallback={<div className="py-12 text-center text-sm">Memuat pilihan kamar...</div>}>
+    <Suspense fallback={<div className="py-12 text-center text-sm">Memuat ketersediaan kamar...</div>}>
       <ExploreContent searchParams={searchParams} />
     </Suspense>
   );

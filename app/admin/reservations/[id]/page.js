@@ -122,9 +122,21 @@ async function AdminReservationDetailContent({ params }) {
                         Metode: {p.paymentMethod || "—"} · {formatDateTime(p.createdAt)}
                       </p>
                     </div>
-                    <span className="dash-tabular font-bold">
-                      {formatRupiah(p.amount)}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      {p.proofViewUrl ? (
+                        <a
+                          href={p.proofViewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dash-btn-secondary !min-h-[34px] !px-3 !text-xs"
+                        >
+                          Lihat Bukti
+                        </a>
+                      ) : null}
+                      <span className="dash-tabular font-bold">
+                        {formatRupiah(p.amount)}
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

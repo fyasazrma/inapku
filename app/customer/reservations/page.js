@@ -3,9 +3,10 @@ import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 import { PageHeader, EmptyState } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { formatDate, formatRupiah } from "@/components/dashboard/Formatters";
+import { formatDate, formatDateTime, formatRupiah } from "@/components/dashboard/Formatters";
 
 export const metadata = {
   title: "Reservasi Saya — InapKu",
@@ -17,6 +18,8 @@ async function CustomerReservationsContent() {
     "/customer/reservations"
   );
   if (!allowed) return null;
+
+  await expireOverduePendingReservations({ userId: auth.user.id });
 
   const rowsRaw = await prisma.reservation.findMany({
     where: {
@@ -79,6 +82,11 @@ async function CustomerReservationsContent() {
                   {formatDate(r.checkInDate)} — {formatDate(r.checkOutDate)} ·{" "}
                   {r.guestCount} tamu
                 </p>
+                {r.status === "PENDING" && r.dpDueAt ? (
+                  <p className="dash-tabular text-xs font-medium" style={{ color: "var(--dash-accent)" }}>
+                    Batas pembayaran uang muka: {formatDateTime(r.dpDueAt)}
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 sm:justify-end">

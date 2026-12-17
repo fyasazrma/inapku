@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { DpProofUploadClient } from "@/components/dashboard/customer/DpProofUploadClient";
 import {
   formatDate,
   formatDateTime,
@@ -29,6 +31,8 @@ async function ReservationDetailContent({ params }) {
     notFound();
   }
 
+  await expireOverduePendingReservations({ userId: auth.user.id });
+
   // Strict anti-IDOR: hanya ambil jika userId cocok dengan akun pelanggan yang login
   const raw = await prisma.reservation.findFirst({
     where: { id: reservationId, userId: auth.user.id },
@@ -48,6 +52,14 @@ async function ReservationDetailContent({ params }) {
   }
 
   const r = serializeReservation(raw);
+  const lastRejectedDp = (r.payments || []).find(
+    (p) => p.transactionType === "DP" && p.verificationStatus === "REJECTED"
+  );
+  const pendingDp = (r.payments || []).find(
+    (p) =>
+      p.transactionType === "DP" &&
+      p.verificationStatus === "PENDING_VERIFICATION"
+  );
 
   return (
     <div className="space-y-6">
@@ -125,6 +137,17 @@ async function ReservationDetailContent({ params }) {
             </dl>
           </div>
 
+          {/* Unggah / Status Bukti Pembayaran DP 30% */}
+          <DpProofUploadClient
+            reservationId={r.id}
+            dpAmount={r.dpAmountSnapshot}
+            dpDueAt={r.dpDueAt}
+            status={r.status}
+            paymentStatus={r.paymentStatus}
+            lastRejectedReason={lastRejectedDp?.rejectionReason || null}
+            pendingProofUrl={pendingDp?.proofViewUrl || null}
+          />
+
           {/* Riwayat Transaksi Pembayaran */}
           <div className="dash-card p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -166,8 +189,20 @@ async function ReservationDetailContent({ params }) {
                         </p>
                       ) : null}
                     </div>
-                    <div className="dash-tabular text-base font-bold">
-                      {formatRupiah(p.amount)}
+                    <div className="flex items-center gap-3">
+                      {p.proofViewUrl ? (
+                        <a
+                          href={p.proofViewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dash-btn-secondary !min-h-[34px] !px-3 !text-xs"
+                        >
+                          Lihat Bukti
+                        </a>
+                      ) : null}
+                      <div className="dash-tabular text-base font-bold">
+                        {formatRupiah(p.amount)}
+                      </div>
                     </div>
                   </div>
                 ))}

@@ -90,6 +90,17 @@ async function AdminPaymentsContent() {
                       <div style={{ color: "var(--dash-muted)" }}>
                         {p.referenceNumber || "—"}
                       </div>
+                      {p.proofViewUrl ? (
+                        <a
+                          href={p.proofViewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-block font-semibold hover:underline"
+                          style={{ color: "var(--dash-accent)" }}
+                        >
+                          Lihat Bukti
+                        </a>
+                      ) : null}
                     </td>
                     <td className="dash-tabular px-4 py-3.5 font-bold">
                       {formatRupiah(p.amount)}
