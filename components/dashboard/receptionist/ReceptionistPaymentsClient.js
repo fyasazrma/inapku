@@ -5,27 +5,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusBadge } from "../StatusBadge";
 import { ModalDialog, EmptyState } from "../UiPrimitives";
-import { formatDate, formatDateTime, formatRupiah } from "../Formatters";
+import { formatDateTime, formatRupiah } from "../Formatters";
 
 export function ReceptionistPaymentsClient({
   initialPayments = [],
-  availableRoomsByType = {},
-  settlementCandidates = [],
+  assignableRoomsByResId = {},
 }) {
   const router = useRouter();
   const [payments, setPayments] = useState(initialPayments);
-  const [candidates, setCandidates] = useState(settlementCandidates);
   const [tab, setTab] = useState("PENDING");
 
   const [verifyTarget, setVerifyTarget] = useState(null);
   const [selectedRoomId, setSelectedRoomId] = useState("");
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
-
-  const [settlementTarget, setSettlementTarget] = useState(null);
-  const [settlementMethod, setSettlementMethod] = useState("CASH");
-  const [settlementRef, setSettlementRef] = useState("");
-  const [settlementNotes, setSettlementNotes] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState({ type: "", text: "" });
@@ -139,62 +132,30 @@ export function ReceptionistPaymentsClient({
     }
   }
 
-  async function submitFinalSettlement(e) {
-    e.preventDefault();
-    if (!settlementTarget) return;
-    setBusy(true);
-    setFeedback({ type: "", text: "" });
-    try {
-      const res = await fetch(
-        `/api/receptionist/reservations/${settlementTarget.id}/payments/final-settlement`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            paymentMethod: settlementMethod,
-            referenceNumber: settlementRef.trim() || null,
-            notes: settlementNotes.trim() || null,
-          }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setFeedback({
-          type: "error",
-          text: data.message || "Gagal mencatat pelunasan 70%.",
-        });
-        return;
-      }
-      setCandidates((prev) => prev.filter((r) => r.id !== settlementTarget.id));
-      if (data.payment) {
-        setPayments((prev) => [data.payment, ...prev]);
-      }
-      setSettlementTarget(null);
-      setSettlementRef("");
-      setSettlementNotes("");
-      setFeedback({
-        type: "success",
-        text: data.message || "Pelunasan sisa 70% berhasil dicatat.",
-      });
-      router.refresh();
-    } catch {
-      setFeedback({ type: "error", text: "Koneksi terganggu. Coba lagi." });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const candidateRooms = verifyTarget
-    ? availableRoomsByType[verifyTarget.reservation?.roomTypeName] || []
+    ? assignableRoomsByResId[verifyTarget.reservationId] || []
     : [];
 
   return (
     <div className="space-y-4">
+      <div className="dash-card-subtle flex flex-col gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <p style={{ color: "var(--dash-muted)" }}>
+          Sesuai kebijakan InapKu, pelunasan sisa 70% tidak dicatat terpisah sebelum
+          kedatangan, melainkan diproses secara atomik saat tamu melakukan{" "}
+          <strong style={{ color: "var(--dash-ink)" }}>Check-in</strong>. Seluruh
+          riwayat DP dan pelunasan tetap tampil pada tab Riwayat Transaksi.
+        </p>
+        <Link
+          href="/receptionist/check-in"
+          className="dash-btn-secondary shrink-0 !min-h-[34px] !px-3 !text-xs"
+        >
+          Buka Daftar Check-in →
+        </Link>
+      </div>
+
       <div className="flex flex-wrap gap-2">
         {[
           { key: "PENDING", label: `Antrean Verifikasi DP (${pendingQueue.length})` },
-          { key: "SETTLEMENT", label: `Pelunasan 70% (${candidates.length})` },
           { key: "ALL", label: `Riwayat Transaksi (${payments.length})` },
         ].map((t) => (
           <button
@@ -242,69 +203,7 @@ export function ReceptionistPaymentsClient({
         </div>
       ) : null}
 
-      {/* Tab Pelunasan 70% */}
-      {tab === "SETTLEMENT" ? (
-        candidates.length === 0 ? (
-          <EmptyState
-            icon="creditCard"
-            title="Tidak ada reservasi menunggu pelunasan 70%"
-            description="Reservasi terkonfirmasi dengan DP 30% terverifikasi yang belum dilunasi akan muncul di sini."
-          />
-        ) : (
-          <div className="space-y-3">
-            {candidates.map((r) => (
-              <div
-                key={r.id}
-                className="dash-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/receptionist/reservations/${r.id}`}
-                      className="dash-tabular text-sm font-bold hover:underline"
-                      style={{ color: "var(--dash-accent)" }}
-                    >
-                      {r.reservationCode}
-                    </Link>
-                    <StatusBadge type="reservation" value={r.status} />
-                    <StatusBadge type="payment_aggregate" value={r.paymentStatus} />
-                  </div>
-                  <p className="text-sm font-medium">
-                    {r.guestName} · {r.roomType?.name}
-                    {r.roomUnit ? ` · Unit ${r.roomUnit.roomNumber}` : ""}
-                  </p>
-                  <p className="dash-tabular text-xs" style={{ color: "var(--dash-muted)" }}>
-                    {formatDate(r.checkInDate)} — {formatDate(r.checkOutDate)} · Total:{" "}
-                    {formatRupiah(r.totalPrice)} (DP 30%: {formatRupiah(r.dpAmountSnapshot)})
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-                  <div className="text-left sm:text-right">
-                    <p className="text-[11px]" style={{ color: "var(--dash-muted)" }}>
-                      Sisa 70%
-                    </p>
-                    <p className="dash-tabular text-base font-bold">
-                      {formatRupiah(r.remainingAmountSnapshot)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettlementTarget(r);
-                      setSettlementMethod("CASH");
-                      setSettlementRef("");
-                      setSettlementNotes("");
-                    }}
-                    className="dash-btn-primary !min-h-[38px] !px-4 !text-xs"
-                  >
-                    Catat Pelunasan 70%
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )
-      ) : visibleList.length === 0 ? (
+      {visibleList.length === 0 ? (
         <EmptyState
           icon="creditCard"
           title={
@@ -398,7 +297,7 @@ export function ReceptionistPaymentsClient({
       <ModalDialog
         open={Boolean(verifyTarget)}
         title="Verifikasi Pembayaran DP 30%"
-        description="Periksa bukti pembayaran sebelum menyetujui. Sesuai constraint database saat ini, status CONFIRMED memerlukan penetapan unit kamar."
+        description="Periksa bukti pembayaran sebelum menyetujui. Penetapan unit kamar diperlukan agar reservasi langsung berstatus CONFIRMED."
         onClose={busy ? undefined : () => setVerifyTarget(null)}
       >
         <form onSubmit={submitVerify} className="space-y-4">
@@ -436,7 +335,7 @@ export function ReceptionistPaymentsClient({
               onChange={(e) => setSelectedRoomId(e.target.value)}
               className="dash-input mt-1.5"
             >
-              <option value="">— Verifikasi DP saja (tetapkan unit di Phase 6) —</option>
+              <option value="">— Verifikasi DP saja (tetapkan unit di menu Penempatan Kamar) —</option>
               {candidateRooms.map((rm) => (
                 <option key={rm.id} value={rm.id}>
                   Unit {rm.roomNumber} ({rm.status})
@@ -493,77 +392,6 @@ export function ReceptionistPaymentsClient({
             </button>
             <button type="submit" disabled={busy} className="dash-btn-danger">
               {busy ? "Menolak..." : "Tolak Bukti DP"}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Modal Catat Pelunasan 70% (Tanpa Check-in) */}
-      <ModalDialog
-        open={Boolean(settlementTarget)}
-        title={`Catat Pelunasan 70% (${settlementTarget?.reservationCode || ""})`}
-        description="Transaksi pelunasan dicatat sebagai baris ledger terpisah (FINAL_SETTLEMENT) tanpa menimpa transaksi DP dan tanpa menjalankan check-in."
-        onClose={busy ? undefined : () => setSettlementTarget(null)}
-      >
-        <form onSubmit={submitFinalSettlement} className="space-y-4">
-          <div className="dash-card-subtle p-3.5 text-sm">
-            <p className="font-semibold">{settlementTarget?.guestName}</p>
-            <p className="dash-tabular mt-1 text-base font-bold">
-              Nominal Sisa 70%: {formatRupiah(settlementTarget?.remainingAmountSnapshot)}
-            </p>
-          </div>
-          <div>
-            <label htmlFor="settle-method" className="block text-xs font-semibold">
-              Metode Pelunasan
-            </label>
-            <select
-              id="settle-method"
-              value={settlementMethod}
-              onChange={(e) => setSettlementMethod(e.target.value)}
-              className="dash-input mt-1"
-            >
-              <option value="CASH">Tunai (CASH)</option>
-              <option value="BANK_TRANSFER">Transfer Bank</option>
-              <option value="QRIS">QRIS</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="settle-ref" className="block text-xs font-semibold">
-              Nomor Referensi (Opsional)
-            </label>
-            <input
-              id="settle-ref"
-              type="text"
-              value={settlementRef}
-              onChange={(e) => setSettlementRef(e.target.value)}
-              placeholder="Nomor referensi pembayaran"
-              className="dash-input mt-1"
-            />
-          </div>
-          <div>
-            <label htmlFor="settle-notes" className="block text-xs font-semibold">
-              Catatan (Opsional)
-            </label>
-            <input
-              id="settle-notes"
-              type="text"
-              value={settlementNotes}
-              onChange={(e) => setSettlementNotes(e.target.value)}
-              placeholder="Catatan pelunasan"
-              className="dash-input mt-1"
-            />
-          </div>
-          <div className="flex justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => setSettlementTarget(null)}
-              disabled={busy}
-              className="dash-btn-secondary"
-            >
-              Batal
-            </button>
-            <button type="submit" disabled={busy} className="dash-btn-primary">
-              {busy ? "Menyimpan..." : "Catat Pelunasan 70%"}
             </button>
           </div>
         </form>

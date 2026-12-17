@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth/rbac";
 import { verifySameOrigin } from "@/lib/auth/csrf";
 import { writeDashboardAuditLog } from "@/lib/dashboard/audit";
+import { getReservationPolicyConfig } from "@/lib/reservations/pricing";
+import { isDateTodayInTimezone } from "@/lib/reservations/operations";
 
 export async function POST(request, { params }) {
   if (!verifySameOrigin(request)) {
@@ -30,7 +32,15 @@ export async function POST(request, { params }) {
   } catch {
     body = {};
   }
-  const roomUnitId = body.roomUnitId ? Number(body.roomUnitId) : null;
+  const roomUnitId = body?.roomUnitId ? Number(body.roomUnitId) : null;
+  if (roomUnitId !== null && (!Number.isInteger(roomUnitId) || roomUnitId <= 0)) {
+    return NextResponse.json(
+      { success: false, message: "ID unit kamar tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  const policy = await getReservationPolicyConfig();
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -47,25 +57,35 @@ export async function POST(request, { params }) {
         };
       }
 
-      // Lock ordering FR-12: rooms (jika dipilih) -> reservations -> payments
+      // URUTAN LOCK FR-12: rooms (jika dipilih) -> reservations -> payments
+      let lockedRoom = null;
       if (roomUnitId) {
         const roomRows = await tx.$queryRaw`
-          SELECT id, room_type_id, room_number, status FROM rooms WHERE id = ${roomUnitId} FOR UPDATE
+          SELECT id, room_type_id, room_number, status
+          FROM rooms
+          WHERE id = ${roomUnitId}
+          FOR UPDATE
         `;
-        if (!roomRows || roomRows.length === 0) {
+        lockedRoom = roomRows?.[0] || null;
+        if (!lockedRoom) {
           return { error: "Unit kamar tidak ditemukan.", status: 404 };
         }
-        if (["MAINTENANCE", "INACTIVE"].includes(roomRows[0].status)) {
+        if (["MAINTENANCE", "INACTIVE"].includes(lockedRoom.status)) {
           return {
-            error: "Unit kamar dalam status perawatan atau nonaktif.",
+            error: `Unit ${lockedRoom.room_number} dalam status ${lockedRoom.status} dan tidak dapat ditetapkan.`,
             status: 409,
           };
         }
       }
 
       const resRows = await tx.$queryRaw`
-        SELECT id, reservation_code, user_id, room_type_id, status, payment_status
-        FROM reservations WHERE id = ${payment.reservationId} FOR UPDATE
+        SELECT r.id, r.reservation_code, r.user_id, r.room_type_id,
+               r.check_in_date, r.check_out_date, r.status, r.payment_status,
+               rt.name AS room_type_name
+        FROM reservations r
+        JOIN room_types rt ON rt.id = r.room_type_id
+        WHERE r.id = ${payment.reservationId}
+        FOR UPDATE OF r
       `;
       const reservation = resRows?.[0];
       if (!reservation) {
@@ -76,6 +96,44 @@ export async function POST(request, { params }) {
           error: `Reservasi berstatus ${reservation.status} tidak dapat diverifikasi DP.`,
           status: 409,
         };
+      }
+
+      // Validasi eksplisit seluruh aturan assignment bila roomUnitId diberikan
+      if (lockedRoom) {
+        if (lockedRoom.room_type_id !== reservation.room_type_id) {
+          return {
+            error: "Unit kamar yang dipilih tidak sesuai dengan tipe kamar reservasi.",
+            status: 400,
+          };
+        }
+
+        const isCheckInToday = isDateTodayInTimezone(
+          reservation.check_in_date,
+          policy.timeZone
+        );
+        if (isCheckInToday && lockedRoom.status !== "AVAILABLE") {
+          return {
+            error: `Unit ${lockedRoom.room_number} berstatus ${lockedRoom.status}. Untuk check-in hari ini, unit wajib AVAILABLE.`,
+            status: 409,
+          };
+        }
+
+        const conflicting = await tx.reservation.findFirst({
+          where: {
+            id: { not: reservation.id },
+            roomUnitId: lockedRoom.id,
+            status: { in: ["CONFIRMED", "CHECKED_IN"] },
+            checkInDate: { lt: reservation.check_out_date },
+            checkOutDate: { gt: reservation.check_in_date },
+          },
+          select: { id: true, reservationCode: true },
+        });
+        if (conflicting) {
+          return {
+            error: `Konflik jadwal (409): Unit ${lockedRoom.room_number} sudah terpakai oleh reservasi ${conflicting.reservationCode}.`,
+            status: 409,
+          };
+        }
       }
 
       const now = new Date();
@@ -90,12 +148,13 @@ export async function POST(request, { params }) {
         },
       });
 
-      // 2. Update reservation payment_status (+ konfirmasi + penetapan unit bila dipilih)
+      // 2. Update reservation payment_status & bersihkan verificationHoldStartedAt
       const updateData = {
         paymentStatus: "DP_PAID",
+        verificationHoldStartedAt: null,
       };
-      if (roomUnitId) {
-        updateData.roomUnitId = roomUnitId;
+      if (lockedRoom) {
+        updateData.roomUnitId = lockedRoom.id;
         updateData.status = "CONFIRMED";
         updateData.confirmedBy = guard.auth.user.id;
         updateData.confirmedAt = now;
@@ -106,7 +165,7 @@ export async function POST(request, { params }) {
         data: updateData,
       });
 
-      if (roomUnitId) {
+      if (lockedRoom) {
         await tx.reservationStatusHistory.create({
           data: {
             reservationId: reservation.id,
@@ -114,7 +173,7 @@ export async function POST(request, { params }) {
             changedBy: guard.auth.user.id,
             oldStatus: "PENDING",
             newStatus: "CONFIRMED",
-            notes: `DP 30% diverifikasi & unit kamar #${roomUnitId} ditetapkan.`,
+            notes: `DP 30% diverifikasi & Unit ${lockedRoom.room_number} ditetapkan.`,
           },
         });
       }
@@ -126,34 +185,29 @@ export async function POST(request, { params }) {
           entityId: payment.id,
           reservationId: reservation.id,
           paymentId: payment.id,
-          roomUnitId: roomUnitId || null,
-          action: roomUnitId
+          roomUnitId: lockedRoom ? lockedRoom.id : null,
+          action: lockedRoom
             ? "DP_VERIFIED_AND_RESERVATION_CONFIRMED"
             : "DP_VERIFIED",
           oldValues: { verificationStatus: "PENDING_VERIFICATION" },
           newValues: {
             verificationStatus: "VERIFIED",
-            roomUnitId: roomUnitId || null,
+            roomUnitId: lockedRoom ? lockedRoom.id : null,
+            reservationStatus: lockedRoom ? "CONFIRMED" : "PENDING",
           },
         },
         tx
       );
 
-      if (reservation.user_id) {
-        await tx.notification.create({
-          data: {
-            userId: reservation.user_id,
-            reservationId: reservation.id,
-            type: "DP_VERIFIED",
-            title: "Pembayaran DP 30% Terverifikasi",
-            message: roomUnitId
-              ? `Pembayaran DP untuk reservasi ${reservation.reservation_code} telah diverifikasi dan reservasi Anda dikonfirmasi.`
-              : `Pembayaran DP untuk reservasi ${reservation.reservation_code} telah diverifikasi oleh resepsionis.`,
-          },
-        });
-      }
-
-      return { ok: true, confirmed: Boolean(roomUnitId) };
+      return {
+        ok: true,
+        confirmed: Boolean(lockedRoom),
+        reservationId: reservation.id,
+        reservationCode: reservation.reservation_code,
+        roomTypeName: reservation.room_type_name,
+        roomNumber: lockedRoom?.room_number || null,
+        userId: reservation.user_id,
+      };
     });
 
     if (result.error) {
@@ -163,12 +217,33 @@ export async function POST(request, { params }) {
       );
     }
 
+    // Kirim notifikasi Customer setelah commit transaksi berhasil
+    if (result.userId) {
+      try {
+        await prisma.notification.create({
+          data: {
+            userId: result.userId,
+            reservationId: result.reservationId,
+            type: result.confirmed ? "RESERVATION_CONFIRMED" : "DP_VERIFIED",
+            title: result.confirmed
+              ? "DP Terverifikasi & Reservasi Dikonfirmasi"
+              : "Pembayaran DP 30% Terverifikasi",
+            message: result.confirmed
+              ? `Pembayaran DP untuk reservasi ${result.reservationCode} (${result.roomTypeName}) telah diverifikasi dan ditetapkan ke Unit ${result.roomNumber}.`
+              : `Pembayaran DP untuk reservasi ${result.reservationCode} (${result.roomTypeName}) telah diverifikasi oleh resepsionis. Penetapan unit kamar sedang diproses.`,
+          },
+        });
+      } catch (notifErr) {
+        console.error("[Verify DP Notification Error]", notifErr?.message || notifErr);
+      }
+    }
+
     return NextResponse.json(
       {
         success: true,
         message: result.confirmed
-          ? "Pembayaran DP terverifikasi dan reservasi berhasil dikonfirmasi."
-          : "Pembayaran DP berhasil diverifikasi. Lanjutkan penetapan unit kamar.",
+          ? `Pembayaran DP terverifikasi dan reservasi dikonfirmasi dengan Unit ${result.roomNumber}.`
+          : "Pembayaran DP berhasil diverifikasi (status tetap PENDING + DP_PAID hingga unit kamar ditetapkan).",
       },
       { status: 200 }
     );
@@ -188,7 +263,8 @@ export async function POST(request, { params }) {
     return NextResponse.json(
       {
         success: false,
-        message: "Gagal memverifikasi pembayaran DP. Periksa kesesuaian tipe kamar dan status reservasi.",
+        message:
+          "Gagal memverifikasi pembayaran DP. Periksa kesesuaian tipe kamar dan status reservasi.",
       },
       { status: 400 }
     );

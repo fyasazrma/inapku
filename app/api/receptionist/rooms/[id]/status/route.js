@@ -53,41 +53,88 @@ export async function PATCH(request, { params }) {
       ? body.maintenanceNotes.trim().slice(0, 500) || null
       : null;
 
-  const existing = await prisma.room.findUnique({ where: { id: roomId } });
-  if (!existing) {
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // URUTAN LOCK FR-12: rooms FOR UPDATE -> reservations check -> audit_logs
+      const rows = await tx.$queryRaw`
+        SELECT id, room_number, status, maintenance_notes
+        FROM rooms
+        WHERE id = ${roomId}
+        FOR UPDATE
+      `;
+      const existing = rows?.[0];
+      if (!existing) {
+        return { error: "Unit kamar tidak ditemukan.", status: 404 };
+      }
+
+      if (existing.status === "INACTIVE" || existing.status === "OCCUPIED") {
+        return {
+          error:
+            existing.status === "OCCUPIED"
+              ? "Kamar sedang terisi (OCCUPIED). Lakukan check-out terlebih dahulu."
+              : "Unit kamar dinonaktifkan oleh Administrator.",
+          status: 409,
+        };
+      }
+
+      // Cegah perubahan status unit jika masih ada reservasi aktif CHECKED_IN pada unit ini
+      const activeCheckedIn = await tx.reservation.findFirst({
+        where: {
+          roomUnitId: roomId,
+          status: "CHECKED_IN",
+        },
+        select: { id: true, reservationCode: true },
+      });
+      if (activeCheckedIn) {
+        return {
+          error: `Unit ${existing.room_number} sedang dipakai oleh reservasi aktif ${activeCheckedIn.reservationCode} (CHECKED_IN). Selesaikan check-out terlebih dahulu.`,
+          status: 409,
+        };
+      }
+
+      const updated = await tx.room.update({
+        where: { id: roomId },
+        data: { status, maintenanceNotes },
+      });
+
+      await writeDashboardAuditLog(
+        {
+          actorUserId: guard.auth.user.id,
+          entityType: "ROOM",
+          entityId: updated.id,
+          roomUnitId: updated.id,
+          action: "RECEPTIONIST_ROOM_STATUS_UPDATED",
+          oldValues: {
+            status: existing.status,
+            maintenanceNotes: existing.maintenance_notes,
+          },
+          newValues: {
+            status: updated.status,
+            maintenanceNotes: updated.maintenanceNotes,
+          },
+        },
+        tx
+      );
+
+      return { ok: true, room: updated };
+    });
+
+    if (result.error) {
+      return NextResponse.json(
+        { success: false, message: result.error },
+        { status: result.status }
+      );
+    }
+
     return NextResponse.json(
-      { success: false, message: "Unit kamar tidak ditemukan." },
-      { status: 404 }
+      { success: true, room: result.room },
+      { status: 200 }
+    );
+  } catch (err) {
+    console.error("[Room Status Update Error]", err?.message || err);
+    return NextResponse.json(
+      { success: false, message: "Gagal memperbarui status fisik kamar." },
+      { status: 400 }
     );
   }
-
-  if (existing.status === "INACTIVE" || existing.status === "OCCUPIED") {
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          existing.status === "OCCUPIED"
-            ? "Kamar sedang terisi (OCCUPIED). Lakukan check-out terlebih dahulu."
-            : "Unit kamar dinonaktifkan oleh Administrator.",
-      },
-      { status: 409 }
-    );
-  }
-
-  const updated = await prisma.room.update({
-    where: { id: roomId },
-    data: { status, maintenanceNotes },
-  });
-
-  await writeDashboardAuditLog({
-    actorUserId: guard.auth.user.id,
-    entityType: "ROOM",
-    entityId: updated.id,
-    roomUnitId: updated.id,
-    action: "RECEPTIONIST_ROOM_STATUS_UPDATED",
-    oldValues: { status: existing.status, maintenanceNotes: existing.maintenanceNotes },
-    newValues: { status: updated.status, maintenanceNotes: updated.maintenanceNotes },
-  });
-
-  return NextResponse.json({ success: true, room: updated }, { status: 200 });
 }

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { getAssignableRoomsByReservationMap } from "@/lib/reservations/operations";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { ReceptionistAssignmentsClient } from "@/components/dashboard/receptionist/ReceptionistAssignmentsClient";
 
@@ -16,43 +17,30 @@ async function ReceptionistAssignmentsContent() {
   );
   if (!allowed) return null;
 
-  const [reservationsRaw, roomsRaw] = await Promise.all([
-    prisma.reservation.findMany({
-      where: {
-        OR: [
-          { status: "CONFIRMED" },
-          { status: "PENDING", paymentStatus: "DP_PAID" },
-        ],
-      },
-      orderBy: { checkInDate: "asc" },
-      include: { roomType: true, roomUnit: true },
-    }),
-    prisma.room.findMany({
-      where: { status: { in: ["AVAILABLE", "CLEANING"] } },
-      orderBy: { roomNumber: "asc" },
-    }),
-  ]);
+  const reservationsRaw = await prisma.reservation.findMany({
+    where: {
+      OR: [
+        { status: "CONFIRMED" },
+        { status: "PENDING", paymentStatus: "DP_PAID" },
+      ],
+    },
+    orderBy: { checkInDate: "asc" },
+    include: { roomType: true, roomUnit: true },
+  });
 
-  const roomsByTypeId = {};
-  for (const r of roomsRaw) {
-    if (!roomsByTypeId[r.roomTypeId]) roomsByTypeId[r.roomTypeId] = [];
-    roomsByTypeId[r.roomTypeId].push({
-      id: r.id,
-      roomNumber: r.roomNumber,
-      status: r.status,
-    });
-  }
+  const assignableRoomsByResId =
+    await getAssignableRoomsByReservationMap(reservationsRaw);
 
   return (
     <div>
       <PageHeader
         eyebrow="Alokasi Unit"
         title="Penempatan Unit Kamar"
-        subtitle="Tetapkan maksimal satu unit kamar fisik sesuai tipe kamar untuk reservasi yang telah terverifikasi DP."
+        subtitle="Tetapkan maksimal satu unit kamar fisik bebas bentrok jadwal sesuai tipe kamar untuk reservasi dengan DP terverifikasi."
       />
       <ReceptionistAssignmentsClient
         reservations={reservationsRaw.map(serializeReservation)}
-        roomsByTypeId={roomsByTypeId}
+        assignableRoomsByResId={assignableRoomsByResId}
       />
     </div>
   );

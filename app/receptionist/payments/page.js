@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
-import { serializePayment, serializeReservation } from "@/lib/dashboard/queries";
+import { serializePayment } from "@/lib/dashboard/queries";
+import { getAssignableRoomsByReservationMap } from "@/lib/reservations/operations";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { ReceptionistPaymentsClient } from "@/components/dashboard/receptionist/ReceptionistPaymentsClient";
 
@@ -16,55 +17,40 @@ async function ReceptionistPaymentsContent() {
   );
   if (!allowed) return null;
 
-  const [paymentsRaw, availableRoomsRaw, settlementCandidatesRaw] =
-    await Promise.all([
-      prisma.payment.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 150,
-        include: {
-          reservation: {
-            include: { roomType: true, roomUnit: true },
-          },
-          verifier: { select: { name: true } },
-        },
-      }),
-      prisma.room.findMany({
-        where: { status: { in: ["AVAILABLE", "CLEANING"] } },
-        orderBy: { roomNumber: "asc" },
-        include: { roomType: { select: { name: true } } },
-      }),
-      prisma.reservation.findMany({
-        where: {
-          status: { in: ["CONFIRMED", "CHECKED_IN"] },
-          paymentStatus: "DP_PAID",
-        },
-        orderBy: { checkInDate: "asc" },
+  const paymentsRaw = await prisma.payment.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 150,
+    include: {
+      reservation: {
         include: { roomType: true, roomUnit: true },
-      }),
-    ]);
+      },
+      verifier: { select: { name: true } },
+    },
+  });
 
-  const availableRoomsByType = {};
-  for (const rm of availableRoomsRaw) {
-    const key = rm.roomType?.name || "Lainnya";
-    if (!availableRoomsByType[key]) availableRoomsByType[key] = [];
-    availableRoomsByType[key].push({
-      id: rm.id,
-      roomNumber: rm.roomNumber,
-      status: rm.status,
-    });
-  }
+  const pendingDpReservations = paymentsRaw
+    .filter(
+      (p) =>
+        p.transactionType === "DP" &&
+        p.verificationStatus === "PENDING_VERIFICATION" &&
+        p.reservation
+    )
+    .map((p) => p.reservation);
+
+  const assignableRoomsByResId = await getAssignableRoomsByReservationMap(
+    pendingDpReservations
+  );
 
   return (
     <div>
       <PageHeader
-        eyebrow="Verifikasi Manual & Pelunasan"
-        title="Manajemen Pembayaran DP 30% & Pelunasan 70%"
-        subtitle="Periksa bukti pembayaran transfer bank / QRIS, verifikasi atau tolak dengan alasan tercatat, serta catat pelunasan sisa 70%."
+        eyebrow="Verifikasi Manual DP 30%"
+        title="Verifikasi Pembayaran DP & Riwayat Transaksi"
+        subtitle="Periksa bukti pembayaran transfer bank / QRIS, verifikasi atau tolak dengan alasan tercatat. Pelunasan sisa 70% diproses saat tamu check-in."
       />
       <ReceptionistPaymentsClient
         initialPayments={paymentsRaw.map(serializePayment)}
-        availableRoomsByType={availableRoomsByType}
-        settlementCandidates={settlementCandidatesRaw.map(serializeReservation)}
+        assignableRoomsByResId={assignableRoomsByResId}
       />
     </div>
   );

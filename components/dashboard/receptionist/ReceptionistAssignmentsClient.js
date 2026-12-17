@@ -8,7 +8,7 @@ import { formatDate } from "../Formatters";
 
 export function ReceptionistAssignmentsClient({
   reservations = [],
-  roomsByTypeId = {},
+  assignableRoomsByResId = {},
 }) {
   const router = useRouter();
   const [selectedMap, setSelectedMap] = useState({});
@@ -16,7 +16,10 @@ export function ReceptionistAssignmentsClient({
   const [feedback, setFeedback] = useState({ type: "", text: "" });
 
   async function handleAssign(reservation) {
-    const unitId = Number(selectedMap[reservation.id]);
+    const rawValue =
+      selectedMap[reservation.id] ??
+      (reservation.roomUnitId ? String(reservation.roomUnitId) : "");
+    const unitId = Number(rawValue);
     if (!unitId) {
       setFeedback({
         type: "error",
@@ -69,7 +72,7 @@ export function ReceptionistAssignmentsClient({
         <strong style={{ color: "var(--dash-ink)" }}>
           Aturan Penempatan Kamar (BR-09 & Anti-Double Booking):
         </strong>{" "}
-        Satu reservasi ditetapkan ke maksimal satu unit kamar fisik yang cocok dengan tipe kamar dan berstatus fisik siap pakai. Database PostgreSQL menjaga anti-overlap melalui exclusion constraint <code className="font-mono">excl_reservations_room_unit_overlap</code>.
+        Daftar kandidat di bawah hanya menampilkan unit dari tipe kamar yang sesuai, bukan MAINTENANCE/INACTIVE, dan bebas bentrok jadwal pada rentang tanggal reservasi. Untuk check-in hari ini, hanya unit berstatus AVAILABLE yang dapat dipilih.
       </div>
 
       {feedback.text ? (
@@ -103,7 +106,11 @@ export function ReceptionistAssignmentsClient({
       ) : (
         <div className="space-y-3">
           {reservations.map((r) => {
-            const candidateUnits = roomsByTypeId[r.roomTypeId] || [];
+            const candidateUnits = assignableRoomsByResId[r.id] || [];
+            const currentValue =
+              selectedMap[r.id] ??
+              (r.roomUnitId ? String(r.roomUnitId) : "");
+
             return (
               <div
                 key={r.id}
@@ -134,16 +141,20 @@ export function ReceptionistAssignmentsClient({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <select
                     aria-label={`Pilih unit untuk ${r.reservationCode}`}
-                    value={selectedMap[r.id] ?? (r.roomUnitId ? String(r.roomUnitId) : "")}
+                    value={currentValue}
                     onChange={(e) =>
                       setSelectedMap((prev) => ({
                         ...prev,
                         [r.id]: e.target.value,
                       }))
                     }
-                    className="dash-input !w-auto min-w-[180px]"
+                    className="dash-input !w-auto min-w-[200px]"
                   >
-                    <option value="">Pilih unit {r.roomType?.name}...</option>
+                    <option value="">
+                      {candidateUnits.length > 0
+                        ? `Pilih unit ${r.roomType?.name}...`
+                        : "Tidak ada unit tersedia untuk tanggal ini"}
+                    </option>
                     {candidateUnits.map((u) => (
                       <option key={u.id} value={u.id}>
                         Unit {u.roomNumber} ({u.status})
@@ -153,7 +164,7 @@ export function ReceptionistAssignmentsClient({
                   <button
                     type="button"
                     onClick={() => handleAssign(r)}
-                    disabled={busyId === r.id}
+                    disabled={busyId === r.id || candidateUnits.length === 0}
                     className="dash-btn-primary !min-h-[42px] !text-xs"
                   >
                     {busyId === r.id ? "Menetapkan..." : "Tetapkan Unit"}
