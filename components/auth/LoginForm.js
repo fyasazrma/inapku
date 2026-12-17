@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-export function LoginForm({ nextPath = "" }) {
+export function LoginForm({ nextPath = "", registered = false }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -62,6 +62,15 @@ export function LoginForm({ nextPath = "" }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+      {registered && !error ? (
+        <div
+          role="status"
+          className="rounded-xl border border-[#2F6B4F]/25 bg-[#2F6B4F]/10 px-4 py-3 text-sm text-[#2F6B4F]"
+        >
+          Pendaftaran akun berhasil. Silakan masuk menggunakan email dan kata sandi Anda.
+        </div>
+      ) : null}
+
       {error ? (
         <div
           role="alert"

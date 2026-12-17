@@ -43,7 +43,7 @@ export function AuthShell({ title, subtitle, children, footer }) {
       </main>
 
       <footer className="mx-auto w-full max-w-md text-center text-xs text-muted">
-        Akses sistem reservasi InapKu · Akun pengguna dikelola oleh Admin.
+        Akses sistem reservasi InapKu · Akun staf dikelola oleh Admin.
       </footer>
     </div>
   );

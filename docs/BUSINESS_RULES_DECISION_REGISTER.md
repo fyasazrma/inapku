@@ -594,8 +594,12 @@ stateDiagram-v2
 
 ---
 
-## Catatan Sinkronisasi Phase 2B & Phase 3 (2026-12-16)
+## Catatan Sinkronisasi Phase 2B, Phase 3, & Phase 3F (2026-12-17)
 
-- **Provisioning Akun (`CONFIRMED` Phase 2B):** Tidak ada registrasi akun publik (`/register`). Pembuatan akun `CUSTOMER` dan `RECEPTIONIST` dilakukan secara terkontrol oleh `ADMIN` melalui manajemen pengguna (atau CLI internal), dengan satu halaman `/login` terpadu yang mendeteksi role langsung dari database.
+- **Pendaftaran Publik Khusus Customer & Provisioning Staf (`CONFIRMED` Phase 3F):**
+  - **Customer** diperbolehkan melakukan pendaftaran mandiri secara publik melalui `/register` (`POST /api/auth/register`) menggunakan penyedia email umum apa pun (Gmail, Outlook, Yahoo, dsb.) tanpa verifikasi email pada tahap ini.
+  - **Role `CUSTOMER` ditetapkan secara eksplisit di server**; permintaan yang mencoba menyisipkan field `role` ditolak/tidak dipercaya. Setelah pendaftaran berhasil, sistem **tidak** membuat sesi otomatis melainkan mengarahkan pengguna ke `/login`.
+  - **Staff (`RECEPTIONIST` dan `ADMIN`) dilarang mendaftar melalui halaman publik.** Pembuatan akun staf tetap dilakukan secara terkontrol oleh `ADMIN` melalui manajemen pengguna (atau CLI internal).
+  - Satu halaman `/login` terpadu tetap melayani seluruh role dan mendeteksi role langsung dari database (bukan domain email).
 - **Keamanan Password (`CONFIRMED` Phase 2B):** Password di-hash menggunakan `bcryptjs` (cost 12); tersedia alur `/change-password`, `/forgot-password`, dan `/reset-password` berbasis tabel `password_reset_tokens` (Migration #2). Verifikasi email publik tetap ditunda (`CONFIRMED`).
 - **Status Lain Tidak Berubah:** Seluruh keputusan `CONFIRMED`, `PROPOSED` (jam check-in `14.00`, check-out `12.00`, `Asia/Jakarta`, no-show cutoff `23.00`, SLA verifikasi `2 jam`, grace window `2 jam`), dan `TBD` (SLA refund, harga resmi, integrasi kredensial Cloudflare R2) tetap dipertahankan sesuai statusnya.

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
@@ -18,8 +19,9 @@ async function LoginGate({ searchParams }) {
 
   const params = await searchParams;
   const nextPath = typeof params?.next === "string" ? params.next : "";
+  const registered = params?.registered === "1";
 
-  return <LoginForm nextPath={nextPath} />;
+  return <LoginForm nextPath={nextPath} registered={registered} />;
 }
 
 export default function LoginPage({ searchParams }) {
@@ -28,10 +30,21 @@ export default function LoginPage({ searchParams }) {
       title="Masuk ke akun Anda"
       subtitle="Gunakan email dan kata sandi yang terdaftar untuk mengakses dashboard sesuai peran Anda."
       footer={
-        <p className="text-xs leading-relaxed text-muted">
-          Pendaftaran akun publik tidak tersedia. Hubungi pengelola atau Admin
-          InapKu apabila Anda belum memiliki akun.
-        </p>
+        <div className="space-y-2 text-center">
+          <p className="text-sm text-muted">
+            Belum punya akun?{" "}
+            <Link
+              href="/register"
+              className="font-medium text-accent hover:underline"
+            >
+              Daftar sekarang
+            </Link>
+          </p>
+          <p className="text-xs leading-relaxed text-muted">
+            Pendaftaran publik khusus untuk pelanggan. Akun Resepsionis dan Admin
+            dikelola secara internal oleh Admin InapKu.
+          </p>
+        </div>
       }
     >
       <Suspense

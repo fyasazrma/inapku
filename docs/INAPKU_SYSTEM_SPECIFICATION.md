@@ -2228,12 +2228,16 @@ Sebelum implementasi backend dan database dimulai, selesaikan keputusan pada bag
 
 ---
 
-# CATATAN SINKRONISASI PHASE 2B & PHASE 3 (2026-12-16)
+# CATATAN SINKRONISASI PHASE 2B, PHASE 3, & PHASE 3F (2026-12-17)
 
-Bagian ini mencatat penyesuaian autentikasi dan rute aktual yang telah disetujui dan diimplementasikan pada Phase 2B serta menjadi dasar Phase 3 (Dashboard System) tanpa mengubah aturan bisnis lainnya:
+Bagian ini mencatat penyesuaian autentikasi dan rute aktual yang telah disetujui dan diimplementasikan pada Phase 2B, Phase 3 (Dashboard System), dan Phase 3F (Customer Self-Registration) tanpa mengubah aturan bisnis lainnya:
 
-1. **Tidak Ada Registrasi Publik (Phase 2B `CONFIRMED`):** Pendaftaran akun publik (`/register`) ditiadakan. Seluruh akun `CUSTOMER`, `RECEPTIONIST`, dan `ADMIN` disediakan melalui jalur terkontrol (Admin Dashboard `/admin/users` atau CLI internal `scripts/create-user.mjs`).
-2. **Satu Halaman Login Tunggal (`/login`):** Satu form login melayani `CUSTOMER`, `RECEPTIONIST`, dan `ADMIN`. Role dibaca langsung dari tabel `users` di database (bukan pilihan di frontend) dan pengguna diarahkan otomatis ke `/customer`, `/receptionist`, atau `/admin`.
+1. **Pendaftaran Publik Khusus Customer (Phase 3F `CONFIRMED`):**
+   - Pelanggan (`CUSTOMER`) diperbolehkan mendaftar secara mandiri melalui `/register` (`POST /api/auth/register`) menggunakan email penyedia umum (Gmail, Outlook, Yahoo, dsb.) tanpa verifikasi email pada tahap ini.
+   - **Role `CUSTOMER` ditetapkan secara eksplisit di server** dan tidak pernah diambil dari input pengguna (request body/query dengan `role` ditolak).
+   - Registrasi tidak membuat session secara otomatis; pengguna diarahkan ke `/login` untuk masuk.
+   - **Staff (`RECEPTIONIST` dan `ADMIN`) tidak diperbolehkan mendaftar melalui halaman publik**; akun staf tetap dibuat secara internal oleh Admin melalui `/admin/users` atau CLI internal `scripts/create-user.mjs`.
+2. **Satu Halaman Login Tunggal (`/login`):** Satu form login melayani `CUSTOMER`, `RECEPTIONIST`, dan `ADMIN` serta memuat tautan pendaftaran pelanggan menuju `/register`. Role dibaca langsung dari tabel `users` di database (bukan domain email atau pilihan frontend) dan pengguna diarahkan otomatis ke `/customer`, `/receptionist`, atau `/admin`.
 3. **Alur Lupa & Ubah Password (`PasswordResetToken` — Migration #2):** Tersedia tabel `password_reset_tokens` (token sekali pakai, di-hash SHA-256, kedaluwarsa 60 menit) untuk `/forgot-password`, `/reset-password`, dan `/change-password`.
 4. **Tombol Login Landing Page (Phase 3A `CONFIRMED`):** Satu tautan `Login` (`/login`) ditambahkan pada Navbar landing page tanpa mengubah desain, struktur, atau animasi landing page.
 5. **Batas Scope Phase 3:** Halaman eksplorasi kamar Customer menampilkan data nyata dari `room_types`, `room_images`, dan `facilities` beserta simulasi estimasi DP 30% dan sisa 70%, namun transaksi pembuatan reservasi dan unggah bukti pembayaran penuh dikerjakan pada Phase 4.
