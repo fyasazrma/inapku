@@ -5,9 +5,15 @@ import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
 import { expireOverduePendingReservations } from "@/lib/reservations/availability";
+import {
+  calculateVerifiedPaidTotal,
+  evaluateRefundEligibility,
+  hasPendingVerificationDp,
+} from "@/lib/reservations/cancellation";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { DpProofUploadClient } from "@/components/dashboard/customer/DpProofUploadClient";
+import { CustomerCancelReservationClient } from "@/components/dashboard/customer/CustomerCancelReservationClient";
 import {
   formatDate,
   formatDateTime,
@@ -17,6 +23,77 @@ import {
 export const metadata = {
   title: "Detail Reservasi — InapKu",
 };
+
+async function loadCustomerReservationDetail(reservationId, userId) {
+  await expireOverduePendingReservations({ userId });
+
+  // Strict anti-IDOR: hanya ambil jika userId cocok dengan akun pelanggan yang login
+  const raw = await prisma.reservation.findFirst({
+    where: { id: reservationId, userId },
+    include: {
+      roomType: true,
+      roomUnit: true,
+      payments: { orderBy: { createdAt: "desc" } },
+      statusHistories: {
+        orderBy: { createdAt: "desc" },
+        include: { actor: { select: { name: true } } },
+      },
+    },
+  });
+
+  if (!raw) return null;
+
+  const r = serializeReservation(raw);
+  const now = new Date();
+  const verifiedPaidTotal = calculateVerifiedPaidTotal(r.payments || []);
+  const pendingDpVerification = hasPendingVerificationDp(r.payments || []);
+
+  const serializeAssessment = (a) =>
+    a
+      ? {
+          eligible: a.eligible,
+          code: a.code,
+          verifiedPaidTotal: a.verifiedPaidTotal,
+          refundableAmount: a.refundableAmount,
+          refundDeadlineAt: a.refundDeadlineAt ? a.refundDeadlineAt.toISOString() : null,
+          reason: a.reason,
+        }
+      : null;
+
+  const refundEligibility =
+    r.status === "CANCELLED" || r.status === "NO_SHOW"
+      ? serializeAssessment(
+          evaluateRefundEligibility({
+            status: r.status,
+            cancellationSource: r.cancellationSource,
+            checkInDate: r.checkInDate,
+            cancelledAt: r.cancelledAt,
+            payments: r.payments || [],
+          })
+        )
+      : null;
+
+  const previewEligibility =
+    r.status === "PENDING" || r.status === "CONFIRMED"
+      ? serializeAssessment(
+          evaluateRefundEligibility({
+            status: "CANCELLED",
+            cancellationSource: "CUSTOMER",
+            checkInDate: r.checkInDate,
+            cancelledAt: now,
+            payments: r.payments || [],
+          })
+        )
+      : null;
+
+  return {
+    r,
+    verifiedPaidTotal,
+    pendingDpVerification,
+    refundEligibility,
+    previewEligibility,
+  };
+}
 
 async function ReservationDetailContent({ params }) {
   const { id } = await params;
@@ -31,27 +108,21 @@ async function ReservationDetailContent({ params }) {
     notFound();
   }
 
-  await expireOverduePendingReservations({ userId: auth.user.id });
-
-  // Strict anti-IDOR: hanya ambil jika userId cocok dengan akun pelanggan yang login
-  const raw = await prisma.reservation.findFirst({
-    where: { id: reservationId, userId: auth.user.id },
-    include: {
-      roomType: true,
-      roomUnit: true,
-      payments: { orderBy: { createdAt: "desc" } },
-      statusHistories: {
-        orderBy: { createdAt: "desc" },
-        include: { actor: { select: { name: true } } },
-      },
-    },
-  });
-
-  if (!raw) {
+  const loaded = await loadCustomerReservationDetail(reservationId, auth.user.id);
+  if (!loaded) {
     notFound();
   }
 
-  const r = serializeReservation(raw);
+  const {
+    r,
+    verifiedPaidTotal,
+    pendingDpVerification,
+    refundEligibility,
+    previewEligibility,
+  } = loaded;
+  const refundPayments = (r.payments || []).filter(
+    (p) => p.transactionType === "REFUND"
+  );
   const lastRejectedDp = (r.payments || []).find(
     (p) => p.transactionType === "DP" && p.verificationStatus === "REJECTED"
   );
@@ -146,6 +217,24 @@ async function ReservationDetailContent({ params }) {
             paymentStatus={r.paymentStatus}
             lastRejectedReason={lastRejectedDp?.rejectionReason || null}
             pendingProofUrl={pendingDp?.proofViewUrl || null}
+          />
+
+          {/* Pembatalan Mandiri & Status Pengembalian Dana (Refund) */}
+          <CustomerCancelReservationClient
+            reservationId={r.id}
+            reservationCode={r.reservationCode}
+            checkInDate={r.checkInDate}
+            checkOutDate={r.checkOutDate}
+            status={r.status}
+            paymentStatus={r.paymentStatus}
+            cancellationSource={r.cancellationSource}
+            cancelledAt={r.cancelledAt}
+            cancellationReason={r.cancellationReason}
+            verifiedPaidTotal={verifiedPaidTotal}
+            hasPendingDpVerification={pendingDpVerification}
+            refundEligibility={refundEligibility}
+            previewEligibility={previewEligibility}
+            refundPayments={refundPayments}
           />
 
           {/* Riwayat Transaksi Pembayaran */}

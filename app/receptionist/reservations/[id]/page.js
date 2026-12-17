@@ -5,9 +5,18 @@ import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
 import { expireOverduePendingReservations } from "@/lib/reservations/availability";
+import { getReservationPolicyConfig } from "@/lib/reservations/pricing";
+import {
+  calculateVerifiedPaidTotal,
+  canMarkReservationNoShow,
+  evaluateRefundEligibility,
+  hasActiveRefund,
+  hasPendingVerificationDp,
+} from "@/lib/reservations/cancellation";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { WhatsAppDpRecordClient } from "@/components/dashboard/receptionist/WhatsAppDpRecordClient";
+import { ReceptionistCancellationRefundClient } from "@/components/dashboard/receptionist/ReceptionistCancellationRefundClient";
 import {
   daysBetween,
   formatDate,
@@ -23,18 +32,27 @@ async function loadReservationDetail(reservationId) {
   // Jalankan lazy expiry agar reservasi WHATSAPP/ONLINE yang melewati tenggat 6 jam langsung berstatus EXPIRED
   await expireOverduePendingReservations();
 
-  const raw = await prisma.reservation.findUnique({
-    where: { id: reservationId },
-    include: {
-      roomType: true,
-      roomUnit: true,
-      payments: { orderBy: { createdAt: "desc" } },
-      statusHistories: {
-        orderBy: { createdAt: "desc" },
-        include: { actor: { select: { name: true } } },
+  const [raw, policy] = await Promise.all([
+    prisma.reservation.findUnique({
+      where: { id: reservationId },
+      include: {
+        roomType: true,
+        roomUnit: true,
+        payments: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            refundRequester: { select: { name: true } },
+            refundApprover: { select: { name: true } },
+          },
+        },
+        statusHistories: {
+          orderBy: { createdAt: "desc" },
+          include: { actor: { select: { name: true } } },
+        },
       },
-    },
-  });
+    }),
+    getReservationPolicyConfig(),
+  ]);
 
   if (!raw) return null;
   const r = serializeReservation(raw);
@@ -42,7 +60,37 @@ async function loadReservationDetail(reservationId) {
   const isDeadlineActive = Boolean(
     r.dpDueAt && new Date(r.dpDueAt).getTime() > nowMs
   );
-  return { r, isDeadlineActive };
+
+  const verifiedPaidTotal = calculateVerifiedPaidTotal(r.payments || []);
+  const pendingDpVerification = hasPendingVerificationDp(r.payments || []);
+  const activeRefund = hasActiveRefund(r.payments || []);
+  const noShowCheck = canMarkReservationNoShow(r.checkInDate, policy.timeZone);
+
+  const rawEligibility = evaluateRefundEligibility({
+    status: r.status,
+    cancellationSource: r.cancellationSource,
+    checkInDate: r.checkInDate,
+    cancelledAt: r.cancelledAt,
+    payments: r.payments || [],
+  });
+
+  const refundEligibility = {
+    eligible: rawEligibility.eligible,
+    code: rawEligibility.code,
+    verifiedPaidTotal: rawEligibility.verifiedPaidTotal,
+    refundableAmount: rawEligibility.refundableAmount,
+    reason: rawEligibility.reason,
+  };
+
+  return {
+    r,
+    isDeadlineActive,
+    verifiedPaidTotal,
+    pendingDpVerification,
+    activeRefund,
+    canMarkNoShow: noShowCheck.allowed,
+    refundEligibility,
+  };
 }
 
 async function ReceptionistReservationDetailContent({ params }) {
@@ -60,10 +108,21 @@ async function ReceptionistReservationDetailContent({ params }) {
 
   const loaded = await loadReservationDetail(reservationId);
   if (!loaded) notFound();
-  const { r, isDeadlineActive } = loaded;
+  const {
+    r,
+    isDeadlineActive,
+    verifiedPaidTotal,
+    pendingDpVerification,
+    activeRefund,
+    canMarkNoShow,
+    refundEligibility,
+  } = loaded;
   const nights = daysBetween(r.checkInDate, r.checkOutDate);
 
   const dpPayments = (r.payments || []).filter((p) => p.transactionType === "DP");
+  const refundPayments = (r.payments || []).filter(
+    (p) => p.transactionType === "REFUND"
+  );
   const hasActiveOrVerifiedDp = dpPayments.some((p) =>
     ["PENDING_VERIFICATION", "VERIFIED"].includes(p.verificationStatus)
   );
@@ -108,6 +167,22 @@ async function ReceptionistReservationDetailContent({ params }) {
         roomNumber={r.roomUnit?.roomNumber || null}
         lastRejectedReason={lastRejectedDp?.rejectionReason || null}
         pendingProofUrl={pendingDp?.proofViewUrl || null}
+      />
+
+      <ReceptionistCancellationRefundClient
+        reservationId={r.id}
+        reservationCode={r.reservationCode}
+        guestName={r.guestName}
+        status={r.status}
+        cancellationSource={r.cancellationSource}
+        cancelledAt={r.cancelledAt}
+        cancellationReason={r.cancellationReason}
+        verifiedPaidTotal={verifiedPaidTotal}
+        hasPendingDpVerification={pendingDpVerification}
+        hasActiveRefund={activeRefund}
+        refundEligibility={refundEligibility}
+        canMarkNoShow={canMarkNoShow}
+        refundPayments={refundPayments}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
