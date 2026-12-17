@@ -1,13 +1,21 @@
 import { Suspense } from "react";
 import { requirePageAuth } from "@/lib/auth/rbac";
-import { prisma } from "@/lib/prisma";
-import { serializeReservation } from "@/lib/dashboard/queries";
+import {
+  getReservationPolicyConfig,
+  getTodayIsoInTimezone,
+} from "@/lib/reservations/pricing";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
-import { ReceptionistReservationsClient } from "@/components/dashboard/receptionist/ReceptionistReservationsClient";
+import { ReceptionistReservationManagerClient } from "@/components/dashboard/receptionist/ReceptionistReservationManagerClient";
 
 export const metadata = {
   title: "Daftar Reservasi — Resepsionis InapKu",
 };
+
+function addDaysIso(iso, deltaDays) {
+  const d = new Date(`${iso}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
 
 async function ReceptionistReservationsContent({ searchParams }) {
   const { allowed } = await requirePageAuth(
@@ -16,28 +24,42 @@ async function ReceptionistReservationsContent({ searchParams }) {
   );
   if (!allowed) return null;
 
-  const params = await searchParams;
-  const initialStatus = params?.status || "ALL";
+  const [paramsRaw, policy] = await Promise.all([
+    searchParams,
+    getReservationPolicyConfig(),
+  ]);
+  const params = paramsRaw || {};
+  const initialStatus = String(params.status || "ALL").toUpperCase();
+  const initialSource = String(params.bookingSource || "ALL").toUpperCase();
+  const initialQuery = String(params.q || params.search || "");
+  const initialSortBy = String(params.sortBy || "createdAt");
+  const initialSortOrder = String(params.sortOrder || "desc").toLowerCase();
+  const initialPage = Math.max(1, Number.parseInt(String(params.page || "1"), 10) || 1);
+  const initialLimit = Number.parseInt(String(params.limit || "20"), 10) || 20;
 
-  const rowsRaw = await prisma.reservation.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 200,
-    include: { roomType: true, roomUnit: true },
-  });
-
-  const rows = rowsRaw.map(serializeReservation);
+  const todayIso = getTodayIsoInTimezone(policy.timeZone);
+  const tomorrowIso = addDaysIso(todayIso, 1);
 
   return (
     <div>
       <PageHeader
         eyebrow="Operasional Reservasi"
         title="Daftar Seluruh Reservasi"
-        subtitle="Kelola antrean reservasi dari kanal ONLINE, WALK_IN, dan WHATSAPP."
+        subtitle="Kelola dan pantau antrean reservasi dari kanal ONLINE, WALK_IN, dan WHATSAPP secara real-time."
       />
-      <ReceptionistReservationsClient
-        initialReservations={rows}
-        basePath="/receptionist/reservations"
+      <ReceptionistReservationManagerClient
         initialStatus={initialStatus}
+        initialSource={initialSource}
+        initialQuery={initialQuery}
+        initialSortBy={initialSortBy}
+        initialSortOrder={initialSortOrder}
+        initialPage={initialPage}
+        initialLimit={initialLimit}
+        todayIso={todayIso}
+        tomorrowIso={tomorrowIso}
+        dpPercentage={policy.dpPercentage}
+        dpDeadlineHours={policy.dpDeadlineHours}
+        timeZone={policy.timeZone}
       />
     </div>
   );

@@ -4,9 +4,12 @@ import { notFound } from "next/navigation";
 import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { serializeReservation } from "@/lib/dashboard/queries";
+import { expireOverduePendingReservations } from "@/lib/reservations/availability";
 import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { WhatsAppDpRecordClient } from "@/components/dashboard/receptionist/WhatsAppDpRecordClient";
 import {
+  daysBetween,
   formatDate,
   formatDateTime,
   formatRupiah,
@@ -16,18 +19,9 @@ export const metadata = {
   title: "Detail Reservasi — Resepsionis InapKu",
 };
 
-async function ReceptionistReservationDetailContent({ params }) {
-  const { id } = await params;
-  const reservationId = Number(id);
-  const { allowed } = await requirePageAuth(
-    ["RECEPTIONIST"],
-    `/receptionist/reservations/${id}`
-  );
-  if (!allowed) return null;
-
-  if (!Number.isInteger(reservationId) || reservationId <= 0) {
-    notFound();
-  }
+async function loadReservationDetail(reservationId) {
+  // Jalankan lazy expiry agar reservasi WHATSAPP/ONLINE yang melewati tenggat 6 jam langsung berstatus EXPIRED
+  await expireOverduePendingReservations();
 
   const raw = await prisma.reservation.findUnique({
     where: { id: reservationId },
@@ -42,8 +36,43 @@ async function ReceptionistReservationDetailContent({ params }) {
     },
   });
 
-  if (!raw) notFound();
+  if (!raw) return null;
   const r = serializeReservation(raw);
+  const nowMs = new Date().getTime();
+  const isDeadlineActive = Boolean(
+    r.dpDueAt && new Date(r.dpDueAt).getTime() > nowMs
+  );
+  return { r, isDeadlineActive };
+}
+
+async function ReceptionistReservationDetailContent({ params }) {
+  const { id } = await params;
+  const reservationId = Number(id);
+  const { allowed } = await requirePageAuth(
+    ["RECEPTIONIST"],
+    `/receptionist/reservations/${id}`
+  );
+  if (!allowed) return null;
+
+  if (!Number.isInteger(reservationId) || reservationId <= 0) {
+    notFound();
+  }
+
+  const loaded = await loadReservationDetail(reservationId);
+  if (!loaded) notFound();
+  const { r, isDeadlineActive } = loaded;
+  const nights = daysBetween(r.checkInDate, r.checkOutDate);
+
+  const dpPayments = (r.payments || []).filter((p) => p.transactionType === "DP");
+  const hasActiveOrVerifiedDp = dpPayments.some((p) =>
+    ["PENDING_VERIFICATION", "VERIFIED"].includes(p.verificationStatus)
+  );
+  const pendingDp = dpPayments.find(
+    (p) => p.verificationStatus === "PENDING_VERIFICATION"
+  );
+  const lastRejectedDp = dpPayments.find(
+    (p) => p.verificationStatus === "REJECTED"
+  );
 
   return (
     <div className="space-y-6">
@@ -63,6 +92,23 @@ async function ReceptionistReservationDetailContent({ params }) {
         <StatusBadge type="payment_aggregate" value={r.paymentStatus} />
         <StatusBadge type="booking_source" value={r.bookingSource} />
       </div>
+
+      <WhatsAppDpRecordClient
+        reservationId={r.id}
+        reservationCode={r.reservationCode}
+        guestName={r.guestName}
+        bookingSource={r.bookingSource}
+        status={r.status}
+        paymentStatus={r.paymentStatus}
+        dpAmountSnapshot={r.dpAmountSnapshot}
+        dpDueAt={r.dpDueAt}
+        hasActiveOrVerifiedDp={hasActiveOrVerifiedDp}
+        isDeadlineActive={isDeadlineActive}
+        hasRoomUnit={Boolean(r.roomUnit)}
+        roomNumber={r.roomUnit?.roomNumber || null}
+        lastRejectedReason={lastRejectedDp?.rejectionReason || null}
+        pendingProofUrl={pendingDp?.proofViewUrl || null}
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
@@ -85,18 +131,44 @@ async function ReceptionistReservationDetailContent({ params }) {
               </div>
               <div>
                 <dt className="text-xs" style={{ color: "var(--dash-muted)" }}>
-                  Jadwal Menginap
+                  Tipe Kamar & Jumlah Tamu
                 </dt>
-                <dd className="dash-tabular mt-0.5 font-semibold">
-                  {formatDate(r.checkInDate)} — {formatDate(r.checkOutDate)}
+                <dd className="mt-0.5 font-semibold">
+                  {r.roomType?.name || "—"} · {r.guestCount} tamu
                 </dd>
               </div>
               <div>
                 <dt className="text-xs" style={{ color: "var(--dash-muted)" }}>
-                  Unit Kamar
+                  Jadwal Menginap
                 </dt>
-                <dd className="mt-0.5 font-semibold">
-                  {r.roomUnit ? `Unit ${r.roomUnit.roomNumber}` : "Belum ditetapkan"}
+                <dd className="dash-tabular mt-0.5 font-semibold">
+                  {formatDate(r.checkInDate)} — {formatDate(r.checkOutDate)}
+                  {nights > 0 ? ` (${nights} malam)` : ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs" style={{ color: "var(--dash-muted)" }}>
+                  Unit Kamar Fisik
+                </dt>
+                <dd className="mt-0.5 flex flex-wrap items-center gap-2 font-semibold">
+                  <span>
+                    {r.roomUnit ? `Unit ${r.roomUnit.roomNumber}` : "Belum ditetapkan"}
+                  </span>
+                  {r.roomUnit?.status ? (
+                    <StatusBadge type="room" value={r.roomUnit.status} />
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs" style={{ color: "var(--dash-muted)" }}>
+                  Tenggat Pembayaran DP 30%
+                </dt>
+                <dd className="dash-tabular mt-0.5 font-medium">
+                  {r.dpDueAt
+                    ? formatDateTime(r.dpDueAt)
+                    : r.bookingSource === "WALK_IN"
+                      ? "Tanpa tenggat DP (Walk-in)"
+                      : "—"}
                 </dd>
               </div>
             </dl>
