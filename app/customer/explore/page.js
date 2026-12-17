@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/dashboard/UiPrimitives";
 import { ExploreRoomsClient } from "@/components/dashboard/customer/ExploreRoomsClient";
 
 export const metadata = {
-  title: "Jelajahi Tipe Kamar — InapKu",
+  title: "Cari Kamar — InapKu",
 };
 
 async function ExploreContent({ searchParams }) {

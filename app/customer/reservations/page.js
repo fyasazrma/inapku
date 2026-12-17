@@ -40,7 +40,7 @@ async function CustomerReservationsContent() {
         subtitle="Daftar reservasi yang sedang menunggu konfirmasi, terkonfirmasi, atau sedang berlangsung milik akun Anda."
         actions={
           <Link href="/customer/explore" className="dash-btn-primary">
-            Jelajahi Kamar
+            Cari Kamar
           </Link>
         }
       />
@@ -94,7 +94,7 @@ async function CustomerReservationsContent() {
                   href={`/customer/reservations/${r.id}`}
                   className="dash-btn-secondary !min-h-[38px] !text-xs"
                 >
-                  Detail
+                  Detail & Pembayaran
                 </Link>
               </div>
             </div>

@@ -6,17 +6,10 @@ import { requirePageAuth } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 
 const CUSTOMER_NAV = [
-  { href: "/customer", label: "Ringkasan", shortLabel: "Beranda", icon: "dashboard", exact: true },
-  { href: "/customer/explore", label: "Jelajahi Kamar", shortLabel: "Kamar", icon: "compass" },
+  { href: "/customer", label: "Beranda", shortLabel: "Beranda", icon: "dashboard", exact: true },
+  { href: "/customer/explore", label: "Cari Kamar", shortLabel: "Cari Kamar", icon: "compass" },
   { href: "/customer/reservations", label: "Reservasi Saya", shortLabel: "Reservasi", icon: "calendar" },
-  { href: "/customer/payments", label: "Pembayaran", shortLabel: "Bayar", icon: "creditCard" },
-  { href: "/customer/profile", label: "Profil", shortLabel: "Profil", icon: "user" },
-];
-
-const CUSTOMER_MORE = [
-  { href: "/customer/history", label: "Riwayat Menginap", icon: "history" },
-  { href: "/customer/notifications", label: "Notifikasi", icon: "bell" },
-  { href: "/customer/settings", label: "Pengaturan Akun", icon: "settings" },
+  { href: "/customer/history", label: "Riwayat Menginap", shortLabel: "Riwayat", icon: "history" },
 ];
 
 async function CustomerLayoutGate({ children }) {
@@ -40,8 +33,9 @@ async function CustomerLayoutGate({ children }) {
       roleLabel="Pelanggan"
       user={auth.user}
       navItems={CUSTOMER_NAV}
-      moreItems={CUSTOMER_MORE}
+      moreItems={[]}
       notificationHref="/customer/notifications"
+      profileHref="/customer/profile"
       accountHref="/customer/settings"
       unreadNotifications={unreadNotifications}
     >

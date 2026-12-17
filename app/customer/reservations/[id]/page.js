@@ -127,7 +127,16 @@ async function ReservationDetailContent({ params }) {
 
           {/* Riwayat Transaksi Pembayaran */}
           <div className="dash-card p-6">
-            <h2 className="text-base font-bold">Riwayat Pembayaran</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold">Informasi & Riwayat Pembayaran</h2>
+              <Link
+                href="/customer/payments"
+                className="text-xs font-semibold hover:underline"
+                style={{ color: "var(--dash-accent)" }}
+              >
+                Lihat semua transaksi
+              </Link>
+            </div>
             {!r.payments || r.payments.length === 0 ? (
               <p className="mt-3 text-sm" style={{ color: "var(--dash-muted)" }}>
                 Belum ada transaksi pembayaran tercatat untuk reservasi ini.

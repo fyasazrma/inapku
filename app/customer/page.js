@@ -69,7 +69,7 @@ async function CustomerOverviewContent() {
         actions={
           <Link href="/customer/explore" className="dash-btn-primary">
             <DashIcon name="compass" size={16} />
-            Jelajahi Tipe Kamar
+            Cari Kamar
           </Link>
         }
       />
@@ -88,7 +88,11 @@ async function CustomerOverviewContent() {
           label="Menunggu Pembayaran / Verifikasi"
           value={awaitingDpList.length}
           tone={awaitingDpList.length > 0 ? "danger" : "default"}
-          href="/customer/payments"
+          href={
+            primaryActive
+              ? `/customer/reservations/${primaryActive.id}`
+              : "/customer/reservations"
+          }
         />
         <StatCard
           icon="history"

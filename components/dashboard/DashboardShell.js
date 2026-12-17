@@ -19,6 +19,7 @@ function DashboardShellInner({
   navItems = [],
   moreItems = [],
   notificationHref,
+  profileHref = null,
   accountHref,
   unreadNotifications = 0,
   children,
@@ -152,7 +153,7 @@ function DashboardShellInner({
               style={{ color: "var(--dash-muted)" }}
             >
               <DashIcon name="home" size={16} />
-              Kembali ke Beranda
+              Halaman Utama
             </Link>
             <button
               type="button"
@@ -205,10 +206,21 @@ function DashboardShellInner({
                 <Link
                   href={notificationHref}
                   aria-label="Notifikasi"
+                  aria-current={pathname === notificationHref ? "page" : undefined}
                   className="relative flex h-10 w-10 items-center justify-center rounded-full border transition-colors"
                   style={{
-                    borderColor: "var(--dash-border-strong)",
-                    backgroundColor: "var(--dash-surface)",
+                    borderColor:
+                      pathname === notificationHref
+                        ? "var(--dash-accent)"
+                        : "var(--dash-border-strong)",
+                    backgroundColor:
+                      pathname === notificationHref
+                        ? "var(--dash-accent-soft)"
+                        : "var(--dash-surface)",
+                    color:
+                      pathname === notificationHref
+                        ? "var(--dash-accent)"
+                        : "var(--dash-ink)",
                   }}
                 >
                   <DashIcon name="bell" size={18} />
@@ -269,11 +281,43 @@ function DashboardShellInner({
                       </p>
                     </div>
                     <div className="mt-1 space-y-0.5">
+                      {profileHref ? (
+                        <Link
+                          href={profileHref}
+                          onClick={() => setProfileOpen(false)}
+                          aria-current={pathname === profileHref ? "page" : undefined}
+                          className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
+                          style={{
+                            backgroundColor:
+                              pathname === profileHref
+                                ? "var(--dash-accent-soft)"
+                                : "transparent",
+                            color:
+                              pathname === profileHref
+                                ? "var(--dash-accent)"
+                                : "var(--dash-ink)",
+                          }}
+                        >
+                          <DashIcon name="user" size={16} />
+                          Profil
+                        </Link>
+                      ) : null}
                       {accountHref ? (
                         <Link
                           href={accountHref}
                           onClick={() => setProfileOpen(false)}
-                          className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm hover:opacity-80"
+                          aria-current={pathname === accountHref ? "page" : undefined}
+                          className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium hover:opacity-80"
+                          style={{
+                            backgroundColor:
+                              pathname === accountHref
+                                ? "var(--dash-accent-soft)"
+                                : "transparent",
+                            color:
+                              pathname === accountHref
+                                ? "var(--dash-accent)"
+                                : "var(--dash-ink)",
+                          }}
                         >
                           <DashIcon name="settings" size={16} />
                           Pengaturan Akun
@@ -357,6 +401,7 @@ function DashboardShellInner({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-1 text-[11px] font-semibold"
                   style={{
                     color: active ? "var(--dash-accent)" : "var(--dash-muted)",
